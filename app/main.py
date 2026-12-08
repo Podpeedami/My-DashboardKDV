@@ -1089,7 +1089,7 @@ async def server_metrics():
     load = [_metric_sum(metrics, f"node_load{index}") for index in range(1, 4)]
     return {
         "checked_at": datetime.now(timezone.utc).isoformat(),
-        "hostname": socket.gethostname(),
+        "hostname": next((labels.get("nodename") for labels, _ in metrics.get("node_uname_info", []) if labels.get("nodename")), socket.gethostname()),
         "cpu_percent": round(cpu_percent, 1),
         "memory": {"total_bytes": int(memory_total), "used_bytes": int(max(0, memory_total - memory_available)),
                    "available_bytes": int(memory_available),
