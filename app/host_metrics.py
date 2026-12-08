@@ -135,7 +135,9 @@ def get_host_metrics():
     swap_free = memory.get("SwapFree", 0)
     uptime_text = _read(HOST_PROC / "uptime", "0").split()
     load_values = _read(HOST_PROC / "loadavg", "0 0 0").split()
-    hostname = _read(HOST_PROC / "sys/kernel/hostname", socket.gethostname()).strip()
+    hostname = _read(HOST_ROOT / "etc/hostname").strip()
+    if not hostname:
+        hostname = _read(HOST_PROC / "sys/kernel/hostname", socket.gethostname()).strip()
     try:
         uptime = max(0.0, float(uptime_text[0]))
     except (ValueError, IndexError):

@@ -4,7 +4,7 @@
 
 ## Версия
 
-**My DashboardKDV 2.24.0**
+**My DashboardKDV 2.24.1**
 
 В 2.7.x–2.8.x были добавлены настройка масштаба фона плитки и полное сохранение данных панели: данные приложений и категорий, порядок, избранное, режимы открытия, размеры и оформление плиток, фон панели, локальные иконки, фоновые изображения плиток и выбранная тема. Локальные изображения включаются в экспорт настроек, поэтому их можно переносить вместе с конфигурацией. Встроенные приложения и авторизация mStream продолжают работать через same-origin reverse proxy.
 
@@ -390,10 +390,10 @@ cd My-DashboardKDV
 ghcr.io/podpeedami/my-dashboardkdv:latest
 ```
 
-Для конкретного релиза (пример):
+Для конкретного релиза:
 
 ```text
-ghcr.io/podpeedami/my-dashboardkdv:v2.23.0
+ghcr.io/podpeedami/my-dashboardkdv:v2.24.1
 ```
 
 Обычная установка через `docker-compose.yml` использует `latest` и не требует локальной сборки проекта.
@@ -638,8 +638,8 @@ git push origin main
 Для релиза:
 
 ```bash
-git tag -a v2.23.0 -m "My DashboardKDV 2.23.0"
-git push origin v2.22.0
+git tag -a v2.24.1 -m "My DashboardKDV 2.24.1"
+git push origin v2.24.1
 ```
 
 После отправки тега GitHub Actions создаёт GitHub Release и публикует Docker-образ.
@@ -652,6 +652,8 @@ git push origin v2.22.0
 My-DashboardKDV/
 ├── app/
 │   ├── main.py
+│   ├── docker_engine.py
+│   ├── host_metrics.py
 │   └── static/
 │       ├── index.html
 │       ├── app.js
@@ -671,9 +673,6 @@ My-DashboardKDV/
 │       ├── docker-image.yml
 │       └── release.yml
 ├── Dockerfile
-├── docker-api-proxy/
-│   ├── Dockerfile
-│   └── proxy.py
 ├── docker-compose.yml
 ├── docker-compose.build.yml
 ├── requirements.txt
@@ -700,7 +699,7 @@ My-DashboardKDV/
 
 **GitHub:** https://github.com/Podpeedami/My-DashboardKDV  
 **Docker:** `ghcr.io/podpeedami/my-dashboardkdv:latest`  
-**Версия:** `2.23.0`
+**Версия:** `2.24.1`
 
 
 ## Группы внутри категории
