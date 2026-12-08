@@ -1084,8 +1084,13 @@ async def server_metrics():
                       "total_bytes": int(total), "used_bytes": int(used),
                       "used_percent": round(min(100.0, used / total * 100.0), 1)})
     disks.sort(key=lambda item: (item["mount"] != "/", item["mount"]))
-    temperatures = [round(value, 1) for labels, value in metrics.get("node_hwmon_temp_celsius", [])
-                   if -20 <= value <= 150]
+    temperatures = [
+        round(value, 1)
+        for labels, value in metrics.get("node_hwmon_temp_celsius", [])
+        if -20 <= value <= 150
+        and any(sensor in labels.get("chip", "").lower()
+                for sensor in ("coretemp", "nvme"))
+    ]
     load = [_metric_sum(metrics, f"node_load{index}") for index in range(1, 4)]
     return {
         "checked_at": datetime.now(timezone.utc).isoformat(),
