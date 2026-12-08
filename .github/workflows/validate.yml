@@ -40,6 +40,9 @@ jobs:
           print("Host metrics OK:", result["hostname"])
           PY
 
+      - name: Build Dashboard image
+        run: docker build -t my-dashboardkdv:ci .
+
       - name: Validate Compose files
         run: |
           docker compose -f docker-compose.yml config -q
