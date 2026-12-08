@@ -133,6 +133,12 @@
       <span>Сначала проверьте YAML и сохраните файл. Команда применения — только <code>docker compose up -d</code>; автоматического удаления контейнеров и <code>down -v</code> нет.</span>
     </div>
     <div id="composeMessage" class="docker-message" aria-live="polite"></div>
+    <div class="compose-project-picker">
+      <label for="composeProjectSelect">Compose-проект</label>
+      <select id="composeProjectSelect" onchange="selectComposeProject(this.value)" aria-label="Выбрать Compose-проект" disabled>
+        <option value="opt">Загрузка проектов…</option>
+      </select>
+    </div>
     <div class="compose-editor-toolbar">
       <span id="composeFileStatus">Загрузка файла…</span>
       <span id="composeValidationStatus">Не проверен</span>
