@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal read-only Docker API proxy with strict endpoint and response allowlists."""
+"""Docker API proxy with strict read endpoints and three allowlisted lifecycle actions."""
 
 import http.client
 import json
@@ -133,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(502, {"error": "Docker API request failed", "detail": str(exc)[:240]})
 
     def do_HEAD(self):
-        self.send_json(405, {"error": "Only GET is allowed"})
+        self.send_json(405, {"error": "Only GET and allowlisted lifecycle POST actions are allowed"})
 
     def do_POST(self):
         parsed = urlsplit(self.path)
@@ -169,5 +169,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("0.0.0.0", 2375), Handler)
     server.daemon_threads = True
-    print("KDV Docker read-only proxy listening on :2375", flush=True)
+    print("KDV restricted Docker API proxy listening on :2375", flush=True)
     server.serve_forever()
