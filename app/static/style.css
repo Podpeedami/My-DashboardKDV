@@ -1420,9 +1420,14 @@ body.embedded-open { overflow:hidden; }
 .compose-warning{display:flex;flex-direction:column;gap:7px;margin:0 0 16px;padding:15px 17px;border:1px solid color-mix(in srgb,#e9b65c 45%,var(--line));border-radius:13px;background:color-mix(in srgb,#e9b65c 8%,var(--card));color:var(--text);font-size:12px;line-height:1.55}
 .compose-warning strong{font-size:13px}.compose-warning span{color:var(--muted)}
 .compose-editor-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 8px;color:var(--muted);font-size:11px}
-.compose-editor{display:block;width:100%;min-height:440px;box-sizing:border-box;resize:vertical;padding:17px;border:1px solid var(--line);border-radius:13px;background:var(--input);color:var(--text);font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto;outline:none}
+.compose-editor-wrap{position:relative;width:100%;height:440px;min-height:300px}
+.compose-highlight,.compose-editor{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;margin:0;padding:17px;border:1px solid var(--line);border-radius:13px;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2;white-space:pre;overflow-wrap:normal;word-break:normal}
+.compose-highlight{z-index:1;overflow:hidden;background:var(--input);color:var(--text);pointer-events:none}
+.compose-editor{z-index:2;display:block;resize:none;overflow:auto;outline:none;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--text);border-color:transparent}
 .compose-editor:focus{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 18%,transparent)}
+.compose-editor::selection{background:color-mix(in srgb,var(--accent) 35%,transparent)}
 .compose-editor:disabled{opacity:.55}
+.compose-token-key{color:#8aa7ff;font-weight:700}.compose-token-string{color:#79c99a}.compose-token-comment{color:var(--muted);font-style:italic}.compose-token-boolean{color:#e6ad68;font-weight:650}.compose-token-number{color:#d39be8}
 .compose-actions{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0 22px}
 .compose-actions button{min-height:39px;padding:9px 13px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);font:inherit;font-size:12px;font-weight:650;cursor:pointer}
 .compose-actions button:disabled{opacity:.5;cursor:wait}
@@ -1435,5 +1440,5 @@ body.embedded-open { overflow:hidden; }
 .compose-backup-row small,.compose-backup-empty{color:var(--muted);font-size:10px}
 .compose-backup-row a{flex:0 0 auto;color:var(--accent);font-size:11px;text-decoration:none}
 .compose-backup-row a:hover{text-decoration:underline}
-@media(max-width:620px){.compose-editor{min-height:360px;font-size:11px}.compose-actions{display:grid;grid-template-columns:1fr}.compose-actions button{width:100%}.compose-backup-row{align-items:flex-start}}
+@media(max-width:620px){.compose-editor-wrap{height:360px}.compose-highlight,.compose-editor{font-size:11px}.compose-actions{display:grid;grid-template-columns:1fr}.compose-actions button{width:100%}.compose-backup-row{align-items:flex-start}}
 /* END DOCKER COMPOSE MANAGER */
