@@ -986,19 +986,35 @@ async def docker_container_action(container_id: str, action: str):
 
 
 
-# Docker Compose Manager is intentionally restricted to one mounted host file.
+# Docker Compose Manager: explicit allowlist of host Compose files.
 COMPOSE_FILE = Path("/compose/docker-compose.yml")
 COMPOSE_BACKUPS_DIR = Path("/compose/backups")
 COMPOSE_BINARY = Path("/host/usr/libexec/docker/cli-plugins/docker-compose")
-COMPOSE_PROJECT_DIR = "/opt"
 COMPOSE_MAX_BYTES = 256 * 1024
 COMPOSE_BACKUP_RETENTION = 20
 COMPOSE_LOCK = threading.Lock()
-COMPOSE_BACKUP_RE = re.compile(r"^docker-compose-\d{8}-\d{6}-\d{6}\.yml$")
+COMPOSE_BACKUP_RE = re.compile(r"^docker-compose-\\d{8}-\\d{6}-\\d{6}\\.yml$")
+COMPOSE_PROJECTS = {
+    "opt": {
+        "name": "Dashboard",
+        "host_file": "/opt/docker-compose.yml",
+        "file": COMPOSE_FILE,
+        "project_dir": Path("/opt"),
+        "backup_dir": COMPOSE_BACKUPS_DIR,
+    },
+    "dock": {
+        "name": "Dockhand",
+        "host_file": "/opt/dock/docker-compose.yaml",
+        "file": Path("/opt/dock/docker-compose.yaml"),
+        "project_dir": Path("/opt/dock"),
+        "backup_dir": COMPOSE_BACKUPS_DIR / "dock",
+    },
+}
 
 
 class ComposeDocument(BaseModel):
     content: str = Field(min_length=1, max_length=COMPOSE_MAX_BYTES)
+    project_id: str = Field(default="opt", pattern=r"^[a-z0-9][a-z0-9_-]{0,62}$")
 
 
 class ComposeSaveDocument(ComposeDocument):
@@ -1007,23 +1023,39 @@ class ComposeSaveDocument(ComposeDocument):
 
 class ComposeAction(BaseModel):
     expected_sha256: str = Field(min_length=64, max_length=64)
+    project_id: str = Field(default="opt", pattern=r"^[a-z0-9][a-z0-9_-]{0,62}$")
 
 
-def _compose_paths_ready() -> None:
+def _compose_project(project_id: str) -> dict:
+    project = COMPOSE_PROJECTS.get(project_id)
+    if not project:
+        raise HTTPException(404, "Compose-проект не найден или не входит в разрешённый список")
+    return project
+
+
+def _compose_paths_ready(project: dict) -> None:
     if not COMPOSE_BINARY.is_file() or not os.access(COMPOSE_BINARY, os.X_OK):
         raise HTTPException(503, "Docker Compose CLI хоста недоступен")
-    if not COMPOSE_FILE.is_file() or not os.access(COMPOSE_FILE, os.R_OK | os.W_OK):
-        raise HTTPException(503, "Compose-файл не подключён для чтения и записи")
-    if not COMPOSE_BACKUPS_DIR.is_dir() or not os.access(COMPOSE_BACKUPS_DIR, os.W_OK):
-        raise HTTPException(503, "Каталог резервных копий не подключён для записи")
+    compose_file = project["file"]
+    project_dir = project["project_dir"]
+    if not project_dir.is_dir() or not compose_file.is_file() or not os.access(compose_file, os.R_OK | os.W_OK):
+        raise HTTPException(503, "Compose-файл проекта не подключён для чтения и записи")
+    backup_dir = project["backup_dir"]
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(503, "Не удалось подготовить каталог резервных копий") from exc
+    if not os.access(backup_dir, os.W_OK):
+        raise HTTPException(503, "Каталог резервных копий не доступен для записи")
 
 
 def _compose_hash(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def _compose_run(arguments: list[str], *, input_text: str | None = None, timeout: int = 30) -> subprocess.CompletedProcess:
-    command = [str(COMPOSE_BINARY), "--project-directory", COMPOSE_PROJECT_DIR, "-f", *arguments]
+def _compose_run(project: dict, arguments: list[str], *, input_text: str | None = None, timeout: int = 30) -> subprocess.CompletedProcess:
+    project_dir = str(project["project_dir"])
+    command = [str(COMPOSE_BINARY), "--project-directory", project_dir, "-f", *arguments]
     try:
         return subprocess.run(
             command,
@@ -1032,7 +1064,7 @@ def _compose_run(arguments: list[str], *, input_text: str | None = None, timeout
             capture_output=True,
             timeout=timeout,
             check=False,
-            cwd=COMPOSE_PROJECT_DIR,
+            cwd=project_dir,
             env={**os.environ, "DOCKER_CONFIG": "/root/.docker"},
         )
     except subprocess.TimeoutExpired as exc:
@@ -1041,30 +1073,30 @@ def _compose_run(arguments: list[str], *, input_text: str | None = None, timeout
         raise HTTPException(503, f"Не удалось запустить Docker Compose: {exc}") from exc
 
 
-def _compose_validate_text(content: str) -> dict:
-    result = _compose_run(["-", "config", "--quiet"], input_text=content, timeout=30)
+def _compose_validate_text(project: dict, content: str) -> dict:
+    result = _compose_run(project, ["-", "config", "--quiet"], input_text=content, timeout=30)
     if result.returncode:
         detail = (result.stderr or result.stdout or "Неизвестная ошибка проверки").strip()
         raise HTTPException(400, detail[-6000:])
     return {"ok": True, "message": "Конфигурация корректна"}
 
 
-def _compose_current() -> tuple[str, str]:
+def _compose_current(project: dict) -> tuple[str, str]:
     try:
-        content = COMPOSE_FILE.read_text(encoding="utf-8")
+        content = project["file"].read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
         raise HTTPException(500, f"Не удалось прочитать Compose-файл: {exc}") from exc
     return content, _compose_hash(content)
 
 
-def _compose_create_backup() -> str:
+def _compose_create_backup(project: dict) -> str:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     filename = f"docker-compose-{stamp}.yml"
-    destination = COMPOSE_BACKUPS_DIR / filename
+    destination = project["backup_dir"] / filename
     try:
-        shutil.copy2(COMPOSE_FILE, destination)
+        shutil.copy2(project["file"], destination)
         backups = sorted(
-            (p for p in COMPOSE_BACKUPS_DIR.iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
+            (p for p in project["backup_dir"].iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
             key=lambda p: p.name,
             reverse=True,
         )
@@ -1075,10 +1107,10 @@ def _compose_create_backup() -> str:
     return filename
 
 
-def _compose_backup_list() -> list[dict]:
+def _compose_backup_list(project: dict) -> list[dict]:
     try:
         paths = sorted(
-            (p for p in COMPOSE_BACKUPS_DIR.iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
+            (p for p in project["backup_dir"].iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
             key=lambda p: p.name,
             reverse=True,
         )
@@ -1087,72 +1119,116 @@ def _compose_backup_list() -> list[dict]:
         raise HTTPException(500, f"Не удалось прочитать список резервных копий: {exc}") from exc
 
 
+@app.get("/api/compose/projects")
+async def compose_projects():
+    try:
+        data = await list_containers()
+    except Exception as exc:
+        raise HTTPException(503, "Не удалось получить список Compose-проектов из Docker") from exc
+    discovered = {}
+    for container in data.get("containers", []):
+        project_id = str(container.get("compose_project") or "")
+        if project_id not in COMPOSE_PROJECTS:
+            continue
+        config_files = [item.strip() for item in str(container.get("compose_config_files") or "").split(",") if item.strip()]
+        expected = COMPOSE_PROJECTS[project_id]["host_file"]
+        if config_files and expected not in config_files:
+            continue
+        entry = discovered.setdefault(project_id, {"containers": 0, "running": 0, "services": set()})
+        entry["containers"] += 1
+        entry["running"] += int(container.get("state") == "running")
+        if container.get("compose_service"):
+            entry["services"].add(str(container["compose_service"]))
+    result = []
+    for project_id, project in COMPOSE_PROJECTS.items():
+        found = discovered.get(project_id)
+        if not found:
+            continue
+        file_ok = project["file"].is_file() and os.access(project["file"], os.R_OK | os.W_OK)
+        result.append({
+            "id": project_id,
+            "name": project["name"],
+            "file": project["host_file"],
+            "containers": found["containers"],
+            "running": found["running"],
+            "services": sorted(found["services"]),
+            "editable": file_ok,
+        })
+    return {"projects": result}
+
+
 @app.get("/api/compose/config")
-def compose_get_config():
-    _compose_paths_ready()
-    content, digest = _compose_current()
+def compose_get_config(project_id: str = "opt"):
+    project = _compose_project(project_id)
+    _compose_paths_ready(project)
+    content, digest = _compose_current(project)
     if len(content.encode("utf-8")) > COMPOSE_MAX_BYTES:
         raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
-    return {"content": content, "sha256": digest, "file": "/opt/docker-compose.yml", "backups": _compose_backup_list()}
+    return {"project_id": project_id, "content": content, "sha256": digest, "file": project["host_file"], "backups": _compose_backup_list(project)}
 
 
 @app.post("/api/compose/validate")
 def compose_validate(payload: ComposeDocument):
-    _compose_paths_ready()
-    return _compose_validate_text(payload.content)
+    project = _compose_project(payload.project_id)
+    _compose_paths_ready(project)
+    return _compose_validate_text(project, payload.content)
 
 
 @app.post("/api/compose/save")
 def compose_save(payload: ComposeSaveDocument):
-    _compose_paths_ready()
+    project = _compose_project(payload.project_id)
+    _compose_paths_ready(project)
     encoded = payload.content.encode("utf-8")
     if len(encoded) > COMPOSE_MAX_BYTES:
         raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
     with COMPOSE_LOCK:
-        _, current_hash = _compose_current()
+        _, current_hash = _compose_current(project)
         if not secrets.compare_digest(current_hash, payload.expected_sha256):
             raise HTTPException(409, "Файл изменился на сервере. Перезагрузите его перед сохранением.")
-        _compose_validate_text(payload.content)
-        backup = _compose_create_backup()
+        _compose_validate_text(project, payload.content)
+        backup = _compose_create_backup(project)
         try:
-            with COMPOSE_FILE.open("w", encoding="utf-8", newline="\n") as target:
+            with project["file"].open("w", encoding="utf-8", newline="\\n") as target:
                 target.write(payload.content)
                 target.flush()
                 os.fsync(target.fileno())
         except OSError as exc:
             raise HTTPException(500, f"Не удалось сохранить Compose-файл: {exc}") from exc
-        saved, digest = _compose_current()
-        return {"ok": True, "sha256": digest, "backup": backup, "message": "Файл сохранён. Контейнеры не изменялись."}
+        _, digest = _compose_current(project)
+        return {"ok": True, "sha256": digest, "backup": backup, "message": "Файл сохранён. Контейнеры не перезапускались."}
 
 
 @app.post("/api/compose/apply")
 def compose_apply(payload: ComposeAction):
-    _compose_paths_ready()
+    project = _compose_project(payload.project_id)
+    _compose_paths_ready(project)
     with COMPOSE_LOCK:
-        content, digest = _compose_current()
+        content, digest = _compose_current(project)
         if not secrets.compare_digest(digest, payload.expected_sha256):
             raise HTTPException(409, "Файл изменился после проверки. Обновите редактор и повторите действие.")
-        _compose_validate_text(content)
-        backup = _compose_create_backup()
-        result = _compose_run([str(COMPOSE_FILE), "up", "-d"], timeout=180)
-        output = (result.stdout + "\n" + result.stderr).strip()[-10000:]
+        _compose_validate_text(project, content)
+        backup = _compose_create_backup(project)
+        result = _compose_run(project, [str(project["file"]), "up", "-d"], timeout=180)
+        output = (result.stdout + "\\n" + result.stderr).strip()[-10000:]
         if result.returncode:
-            raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\n{output}")
+            raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\\n{output}")
         return {"ok": True, "backup": backup, "output": output, "message": "docker compose up -d выполнен"}
 
 
 @app.get("/api/compose/backups")
-def compose_backups():
-    _compose_paths_ready()
-    return {"backups": _compose_backup_list()}
+def compose_backups(project_id: str = "opt"):
+    project = _compose_project(project_id)
+    _compose_paths_ready(project)
+    return {"backups": _compose_backup_list(project)}
 
 
 @app.get("/api/compose/backups/{filename}")
-def compose_download_backup(filename: str):
-    _compose_paths_ready()
+def compose_download_backup(filename: str, project_id: str = "opt"):
+    project = _compose_project(project_id)
+    _compose_paths_ready(project)
     if not COMPOSE_BACKUP_RE.fullmatch(filename):
         raise HTTPException(400, "Недопустимое имя резервной копии")
-    path = COMPOSE_BACKUPS_DIR / filename
+    path = project["backup_dir"] / filename
     if not path.is_file():
         raise HTTPException(404, "Резервная копия не найдена")
     return FileResponse(path, media_type="text/yaml", filename=filename)
