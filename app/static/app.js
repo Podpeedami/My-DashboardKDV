@@ -14,7 +14,9 @@ let dockerContainers = [];
 let dockerRefreshTimer = null;
 let dockerLoading = false;
 let serverRefreshTimer = null;
-let serverMetricsHistory = [];
+let serverHistoryPeriod = '1h';
+let serverHistoryPoints = [];
+let serverHistoryRequest = 0;
 
 
 
@@ -1827,7 +1829,7 @@ function switchAppView(view){
     dockerRefreshTimer=setInterval(()=>loadDockerContainers(true),15000);
   }else if(next==='server'){
     loadServerMetrics();
-    serverRefreshTimer=setInterval(()=>loadServerMetrics(true),5000);
+    serverRefreshTimer=setInterval(()=>loadServerMetrics(true),30000);
   }
 }
 
@@ -1990,14 +1992,54 @@ function formatServerDuration(value){
   const minutes=Math.floor(seconds/60);
   return (days?days+' дн. ':'')+(hours?hours+' ч. ':'')+minutes+' мин.';
 }
-function serverSparkline(values){
-  const data=values.slice(-48);if(data.length<2)return '<div class="server-chart-empty">Собираем историю…</div>';
-  const points=data.map((value,index)=>{
-    const x=index/(data.length-1)*100,y=94-Math.max(0,Math.min(100,value))/100*84;
+function serverSparkline(points,key,period){
+  const data=points.map(point=>({at:Number(point.sampled_at)||0,value:Number(point[key])||0})).filter(point=>point.at>0);
+  if(data.length<2)return '<div class="server-chart-empty">История собирается — первые точки появятся через минуту</div>';
+  const maxPoints=300;
+  const stride=Math.max(1,Math.ceil(data.length/maxPoints));
+  const sampled=data.filter((point,index)=>index===0||index===data.length-1||index%stride===0);
+  const coordinates=sampled.map((point,index)=>{
+    const x=index/(sampled.length-1)*100;
+    const y=94-Math.max(0,Math.min(100,point.value))/100*84;
     return x.toFixed(1)+','+y.toFixed(1);
   }).join(' ');
-  const last=data[data.length-1];
-  return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="server-chart-labels"><span>−'+Math.max(0,data.length-1)*5+' сек.</span><span>Сейчас · '+Math.round(last)+'%</span></div>';
+  const labels={'1h':'1 час назад','24h':'24 часа назад','7d':'7 дней назад'};
+  const last=sampled[sampled.length-1];
+  return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"><polyline points="'+coordinates+'" fill="none" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="server-chart-labels"><span>'+labels[period]+'</span><span>Последнее · '+last.value.toFixed(1)+'%</span></div>';
+}
+function renderServerHistoryCharts(){
+  const cpu=document.getElementById('serverCpuChart');
+  const memory=document.getElementById('serverMemoryChart');
+  if(cpu)cpu.innerHTML=serverSparkline(serverHistoryPoints,'cpu_percent',serverHistoryPeriod);
+  if(memory)memory.innerHTML=serverSparkline(serverHistoryPoints,'memory_used_percent',serverHistoryPeriod);
+  const status=document.getElementById('serverHistoryStatus');
+  if(status)status.textContent=serverHistoryPoints.length+' измерений · шаг 1 мин';
+}
+async function loadServerHistory(){
+  const requestId=++serverHistoryRequest;
+  const period=serverHistoryPeriod;
+  try{
+    const response=await fetch('/api/server/history?period='+encodeURIComponent(period),{cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||'Не удалось загрузить историю');
+    if(requestId!==serverHistoryRequest)return;
+    serverHistoryPoints=Array.isArray(data.points)?data.points:[];
+    renderServerHistoryCharts();
+  }catch(error){
+    if(requestId!==serverHistoryRequest)return;
+    const status=document.getElementById('serverHistoryStatus');
+    if(status)status.textContent='Ошибка загрузки истории: '+error.message;
+  }
+}
+function setServerHistoryPeriod(period){
+  if(!['1h','24h','7d'].includes(period))return;
+  serverHistoryPeriod=period;
+  document.querySelectorAll('[data-server-period]').forEach(button=>{
+    const active=button.dataset.serverPeriod===period;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-pressed',active?'true':'false');
+  });
+  loadServerHistory();
 }
 function renderServerMetrics(data){
   const overview=document.getElementById('serverOverview');if(!overview)return;
@@ -2014,8 +2056,7 @@ function renderServerMetrics(data){
   ].map(([label,value,description,percent])=>'<article class="server-stat"><span>'+label+'</span><strong>'+value+'</strong><small>'+description+'</small>'+(percent===null?'':'<div class="server-meter"><i style="width:'+Math.max(0,Math.min(100,percent))+'%"></i></div>')+'</article>').join('');
   document.getElementById('serverCpuValue').textContent=cpu.toFixed(1)+'%';
   document.getElementById('serverMemoryValue').textContent=mem.toFixed(1)+'%';
-  document.getElementById('serverCpuChart').innerHTML=serverSparkline(serverMetricsHistory.map(item=>item.cpu));
-  document.getElementById('serverMemoryChart').innerHTML=serverSparkline(serverMetricsHistory.map(item=>item.memory));
+  renderServerHistoryCharts();
   document.getElementById('serverLoadAverage').textContent='Load average: '+(data.load_average||[]).map(v=>Number(v).toFixed(2)).join(' · ');
   document.getElementById('serverSwapValue').textContent='Swap: '+formatServerBytes(swap.used_bytes)+' / '+formatServerBytes(swap.total_bytes)+' ('+(Number(swap.used_percent)||0).toFixed(1)+'%)';
   document.getElementById('serverNetwork').innerHTML='<div><span>↓ Приём</span><strong>'+formatServerBytes(network.rx_bytes_per_second)+'/с</strong></div><div><span>↑ Передача</span><strong>'+formatServerBytes(network.tx_bytes_per_second)+'/с</strong></div>';
@@ -2036,12 +2077,11 @@ async function loadServerMetrics(silent=false){
     const response=await fetch('/api/server/metrics',{cache:'no-store'});
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.detail||'Не удалось получить метрики сервера');
-    serverMetricsHistory.push({cpu:Number(data.cpu_percent)||0,memory:Number(data.memory?.used_percent)||0});
-    if(serverMetricsHistory.length>48)serverMetricsHistory=serverMetricsHistory.slice(-48);
     renderServerMetrics(data);
+    await loadServerHistory();
   }catch(error){
     const message=document.getElementById('serverMessage');
-    if(message)message.innerHTML='<div class="docker-empty error"><strong>Метрики сервера недоступны</strong><span>'+escapeHtml(error.message)+'</span><small>Проверьте, что сервис node-exporter запущен и доступен Dashboard внутри Docker-сети.</small></div>';
+    if(message)message.innerHTML='<div class="docker-empty error"><strong>Метрики сервера недоступны</strong><span>'+escapeHtml(error.message)+'</span><small>Проверьте доступ к системным файлам хоста /host/proc и /host/sys.</small></div>';
   }finally{if(button)button.disabled=false;}
 }
 
