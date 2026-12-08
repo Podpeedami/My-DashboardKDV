@@ -2148,9 +2148,17 @@ async function applyCompose(){
   if(!confirm('Применить '+(selectedProject?.file||'Compose-файл')+' командой docker compose up -d?\n\nКонтейнеры проекта могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
   composeSetBusy(true);composeSetMessage('Выполняется docker compose up -d…');
   try{
-    const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash,project_id:composeProjectId})});
-    composeSetMessage((data.message||'Конфигурация применена.')+(data.output?'\n'+data.output:''));
+    let job=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash,project_id:composeProjectId})});
+    if(!job.job_id)throw new Error('Сервер не вернул идентификатор операции Compose.');
+    while(!['completed','failed'].includes(job.status)){
+      composeSetMessage(job.message||'Docker Compose выполняется. Ожидайте завершения загрузки образов…');
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      job=await composeApi('/api/compose/jobs/'+encodeURIComponent(job.job_id));
+    }
+    if(job.status==='failed')throw new Error(job.error||job.message||'Не удалось применить Compose.');
+    composeSetMessage((job.message||'Конфигурация применена.')+(job.backup?' Резервная копия: '+job.backup+'.':'')+(job.output?'\n'+job.output:''));
     await loadComposeBackups();
+    await loadComposeProjects();
   }catch(error){composeSetMessage(error.message,true);}
   finally{composeSetBusy(false);}
 }

@@ -995,6 +995,10 @@ DOCKER_BINARY = Path("/host/usr/bin/docker")
 COMPOSE_MAX_BYTES = 256 * 1024
 COMPOSE_BACKUP_RETENTION = 20
 COMPOSE_LOCK = threading.Lock()
+COMPOSE_JOBS = {}
+COMPOSE_JOBS_LOCK = threading.Lock()
+COMPOSE_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="compose")
+COMPOSE_JOB_RETENTION_SECONDS = 3600
 COMPOSE_BACKUP_RE = re.compile(r"^docker-compose-\d{8}-\d{6}-\d{6}\.yml$")
 COMPOSE_PROJECTS = {
     "opt": {
@@ -1498,21 +1502,111 @@ def compose_save(payload: ComposeSaveDocument):
         return {"ok": True, "sha256": digest, "backup": backup, "message": "Файл сохранён. Контейнеры не перезапускались."}
 
 
+def _compose_apply_worker(job_id: str, project: dict, expected_sha256: str) -> None:
+    with COMPOSE_JOBS_LOCK:
+        job = COMPOSE_JOBS.get(job_id)
+        if not job:
+            return
+        job.update(status="running", message="Docker Compose выполняется. Загрузка образов и запуск сервисов могут занять время.", updated_epoch=time.time())
+
+    try:
+        with COMPOSE_LOCK:
+            content, digest = _compose_current(project)
+            if not secrets.compare_digest(digest, expected_sha256):
+                raise HTTPException(409, "Файл изменился после запуска операции. Обновите редактор и повторите действие.")
+            _compose_validate_text(project, content)
+            backup = _compose_create_backup(project)
+            with COMPOSE_JOBS_LOCK:
+                job = COMPOSE_JOBS.get(job_id)
+                if job:
+                    job.update(backup=backup, message="Конфигурация проверена. Выполняется docker compose up -d…", updated_epoch=time.time())
+
+            # Image pulls can legitimately take longer than an HTTP request.
+            # The worker is independent from the browser connection.
+            result = _compose_run(project, [str(project["file"]), "up", "-d"], timeout=3600)
+            output = (result.stdout + "\n" + result.stderr).strip()[-10000:]
+            if result.returncode:
+                raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\n{output}")
+
+        with COMPOSE_JOBS_LOCK:
+            job = COMPOSE_JOBS.get(job_id)
+            if job:
+                job.update(status="completed", message="docker compose up -d выполнен успешно.", output=output, updated_epoch=time.time())
+    except HTTPException as exc:
+        with COMPOSE_JOBS_LOCK:
+            job = COMPOSE_JOBS.get(job_id)
+            if job:
+                job.update(status="failed", message="Не удалось применить Compose.", error=str(exc.detail), updated_epoch=time.time())
+    except Exception as exc:
+        logger.exception("Background Docker Compose apply failed for project %s", project.get("name", "unknown"))
+        with COMPOSE_JOBS_LOCK:
+            job = COMPOSE_JOBS.get(job_id)
+            if job:
+                job.update(status="failed", message="Внутренняя ошибка при применении Compose.", error=str(exc)[:4000], updated_epoch=time.time())
+
+
 @app.post("/api/compose/apply")
 def compose_apply(payload: ComposeAction):
     project = _compose_project(payload.project_id)
     _compose_paths_ready(project)
-    with COMPOSE_LOCK:
-        content, digest = _compose_current(project)
-        if not secrets.compare_digest(digest, payload.expected_sha256):
-            raise HTTPException(409, "Файл изменился после проверки. Обновите редактор и повторите действие.")
-        _compose_validate_text(project, content)
-        backup = _compose_create_backup(project)
-        result = _compose_run(project, [str(project["file"]), "up", "-d"], timeout=180)
-        output = (result.stdout + "\n" + result.stderr).strip()[-10000:]
-        if result.returncode:
-            raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\n{output}")
-        return {"ok": True, "backup": backup, "output": output, "message": "docker compose up -d выполнен"}
+    _, digest = _compose_current(project)
+    if not secrets.compare_digest(digest, payload.expected_sha256):
+        raise HTTPException(409, "Файл изменился после проверки. Обновите редактор и повторите действие.")
+
+    now = time.time()
+    with COMPOSE_JOBS_LOCK:
+        # Reuse an active job for this project instead of starting a duplicate
+        # Compose operation when the browser retries or reconnects.
+        for existing_id, existing in COMPOSE_JOBS.items():
+            if existing.get("project_id") == payload.project_id and existing.get("status") in {"queued", "running"}:
+                return {"ok": True, "job_id": existing_id, "status": existing["status"], "message": existing.get("message", "Compose уже выполняется.")}
+
+        expired = [
+            job_id for job_id, job in COMPOSE_JOBS.items()
+            if job.get("status") in {"completed", "failed"}
+            and now - float(job.get("updated_epoch", now)) > COMPOSE_JOB_RETENTION_SECONDS
+        ]
+        for job_id in expired:
+            COMPOSE_JOBS.pop(job_id, None)
+
+        job_id = secrets.token_urlsafe(18)
+        COMPOSE_JOBS[job_id] = {
+            "job_id": job_id,
+            "project_id": payload.project_id,
+            "status": "queued",
+            "message": "Операция поставлена в очередь.",
+            "output": "",
+            "error": "",
+            "backup": "",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "updated_epoch": now,
+        }
+        try:
+            COMPOSE_EXECUTOR.submit(_compose_apply_worker, job_id, project, payload.expected_sha256)
+        except RuntimeError as exc:
+            COMPOSE_JOBS[job_id].update(status="failed", message="Не удалось запустить фоновую задачу.", error=str(exc), updated_epoch=time.time())
+            raise HTTPException(503, "Не удалось запустить фоновую задачу Docker Compose") from exc
+
+    return {"ok": True, "job_id": job_id, "status": "queued", "message": "Compose запущен в фоне. Можно отслеживать его состояние."}
+
+
+@app.get("/api/compose/jobs/{job_id}")
+def compose_job_status(job_id: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", job_id):
+        raise HTTPException(404, "Операция Compose не найдена")
+    with COMPOSE_JOBS_LOCK:
+        job = COMPOSE_JOBS.get(job_id)
+        if not job:
+            raise HTTPException(404, "Операция Compose не найдена или срок хранения её статуса истёк")
+        return {
+            "job_id": job["job_id"],
+            "project_id": job["project_id"],
+            "status": job["status"],
+            "message": job.get("message", ""),
+            "output": job.get("output", ""),
+            "error": job.get("error", ""),
+            "backup": job.get("backup", ""),
+        }
 
 
 @app.get("/api/compose/backups")
