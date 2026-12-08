@@ -1232,62 +1232,64 @@ body.embedded-open { overflow:hidden; }
 }
 
 
-/* DASHBOARD CLOCK */
-.dashboard-clock {
-  text-align: center;
-  flex-shrink: 0;
-  padding: 9px 18px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: rgba(17, 24, 39, 0.35);
-  line-height: 1.35;
+/* DASHBOARD CLOCK — placed in the left sidebar */
+.sidebar-clock {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:4px;
+  margin:0 2px;
+  padding:17px 10px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:color-mix(in srgb,var(--panel2) 72%,transparent);
+  text-align:center;
+  line-height:1.35;
 }
-
 .dashboard-clock-time {
-  display: block;
-  color: var(--text);
-  font-size: clamp(22px, 2.5vw, 30px);
-  font-weight: 800;
-  letter-spacing: 1px;
-  font-variant-numeric: tabular-nums;
+  display:block;
+  color:var(--text);
+  font-size:clamp(25px,2.2vw,31px);
+  font-weight:800;
+  letter-spacing:1px;
+  font-variant-numeric:tabular-nums;
 }
-
 .dashboard-clock-date {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  margin-top: 3px;
-  text-transform: capitalize;
+  color:var(--text);
+  font-size:12px;
+  font-weight:650;
+  text-transform:capitalize;
 }
-
 .dashboard-clock-zone {
-  color: var(--muted);
-  font-size: 10px;
-  margin-top: 2px;
-  letter-spacing: 1px;
+  color:var(--muted);
+  font-size:9px;
+  letter-spacing:.5px;
 }
-
-@media (max-width: 620px) {
-  .header {
-    flex-wrap: wrap;
-    gap: 12px;
+@media(max-width:760px) {
+  .sidebar-clock {
+    order:3;
+    flex:1 0 100%;
+    flex-direction:row;
+    justify-content:center;
+    align-items:center;
+    gap:10px;
+    margin:2px 0 0;
+    padding:7px 10px;
   }
-
-  .dashboard-clock {
-    order: 3;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 7px 12px;
-  }
-
-  .dashboard-clock-time {
-    font-size: 25px;
-  }
+  .dashboard-clock-time {font-size:21px}
+  .dashboard-clock-date {font-size:11px}
+  .dashboard-clock-zone {font-size:9px}
+}
+@media(max-width:440px) {
+  .sidebar-clock {gap:7px;padding:6px 8px}
+  .dashboard-clock-time {font-size:19px}
+  .dashboard-clock-date {font-size:10px}
+  .dashboard-clock-zone {font-size:8px}
 }
 /* END DASHBOARD CLOCK */
 
 
-/* 2.18.0 — app shell and Docker Monitor */
+/* 2.19.0 — sidebar clock layout */
 .app-shell{position:relative;z-index:2;display:flex;min-height:100vh}
 .sidebar{position:sticky;top:0;flex:0 0 238px;width:238px;height:100vh;display:flex;flex-direction:column;gap:28px;padding:26px 16px 18px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 .sidebar-brand{display:flex;align-items:center;gap:11px;padding:0 8px;color:var(--text)}
