@@ -992,7 +992,7 @@ async def docker_container_action(container_id: str, action: str):
 
 
 
-NODE_EXPORTER_URL = os.getenv("NODE_EXPORTER_URL", "http://node-exporter:9100/metrics").strip()
+
 _server_metrics_lock = threading.Lock()
 _server_metrics_previous = {"cpu": None, "network": None, "at": None}
 
