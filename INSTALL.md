@@ -3,7 +3,8 @@
 ## Требования
 
 - Docker Engine и Docker Compose.
-- Для встроенного мониторинга хоста и Docker Monitor рекомендуется Linux-сервер с доступом к `/proc`, `/sys` и `/var/run/docker.sock`.
+- All-in-One рассчитан на Linux-сервер с Docker Engine и доступом к `/proc`, `/sys` и `/var/run/docker.sock`.
+- Docker Desktop запускает контейнеры внутри Linux VM: метрики будут относиться к этой VM, а доступ к Docker socket зависит от конфигурации Docker Desktop.
 
 > All-in-One использует Docker socket внутри основного контейнера. Это удобно, но предоставляет приложению расширенные полномочия над Docker Engine. Не публикуйте Dashboard напрямую в интернет.
 
