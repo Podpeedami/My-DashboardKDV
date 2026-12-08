@@ -1851,7 +1851,7 @@ function renderDockerMonitor(data){
   if(!data?.configured){
     overview.innerHTML='';
     list.innerHTML='';
-    message.innerHTML='<div class="docker-empty"><strong>Docker Monitor не настроен</strong><span>Нужен read-only docker-socket-proxy и переменная DOCKER_API_URL. Прямой доступ Dashboard к Docker socket не используется.</span></div>';
+    message.innerHTML='<div class="docker-empty"><strong>Docker Monitor не настроен</strong><span>Нужен ограниченный docker-api-proxy и переменная DOCKER_API_URL. Прямой доступ Dashboard к Docker socket не используется.</span></div>';
     return;
   }
   const containers=Array.isArray(data.containers)?data.containers:[];
