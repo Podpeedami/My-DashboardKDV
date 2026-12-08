@@ -38,6 +38,9 @@
       <button id="navServer" class="sidebar-nav-item" type="button" data-view="server">
         <span class="sidebar-nav-icon">📈</span><span>Мониторинг сервера</span>
       </button>
+      <button id="navCompose" class="sidebar-nav-item" type="button" data-view="compose">
+        <span class="sidebar-nav-icon">🧩</span><span>Compose Manager</span>
+      </button>
     </nav>
     <div class="sidebar-footer"><span class="sidebar-footer-dot"></span> My DashboardKDV</div>
   </aside>
@@ -114,6 +117,36 @@
     </div>
     <div id="dockerMessage" class="docker-message" aria-live="polite"></div>
     <section id="dockerContainerList" class="docker-container-list" aria-live="polite"></section>
+  </section>
+
+  <section id="composePage" class="view-page hidden" aria-labelledby="composePageTitle">
+    <header class="docker-page-header">
+      <div>
+        <div class="brand">DOCKER CONFIGURATION</div>
+        <h1 id="composePageTitle">Compose Manager</h1>
+        <p>Редактирование /opt/docker-compose.yml</p>
+      </div>
+      <button id="composeReloadButton" type="button">↻ Перезагрузить</button>
+    </header>
+    <div class="compose-warning">
+      <strong>Внимание: применение меняет Docker-контейнеры.</strong>
+      <span>Сначала проверьте YAML и сохраните файл. Команда применения — только <code>docker compose up -d</code>; автоматического удаления контейнеров и <code>down -v</code> нет.</span>
+    </div>
+    <div id="composeMessage" class="docker-message" aria-live="polite"></div>
+    <div class="compose-editor-toolbar">
+      <span id="composeFileStatus">Загрузка файла…</span>
+      <span id="composeValidationStatus">Не проверен</span>
+    </div>
+    <textarea id="composeEditor" class="compose-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Docker Compose YAML" placeholder="Загрузка /opt/docker-compose.yml…"></textarea>
+    <div class="compose-actions">
+      <button id="composeValidateButton" type="button">✓ Проверить YAML</button>
+      <button id="composeSaveButton" type="button">Сохранить</button>
+      <button id="composeApplyButton" class="compose-apply-button" type="button">▶ Применить конфигурацию</button>
+    </div>
+    <section class="compose-backups-panel">
+      <div class="server-panel-heading"><strong>Резервные копии Compose</strong><span>Последние 20 файлов</span></div>
+      <div id="composeBackups" class="compose-backups-list">Загрузка…</div>
+    </section>
   </section>
 
   <section id="serverPage" class="view-page hidden" aria-labelledby="serverPageTitle">
