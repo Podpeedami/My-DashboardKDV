@@ -1884,3 +1884,38 @@ window.addEventListener('pageshow',()=>{
 
 
 document.addEventListener("keydown",handleEmbeddedEscape);
+
+
+// DASHBOARD CLOCK
+(() => {
+  const timeElement = document.getElementById('dashboardClockTime');
+  const dateElement = document.getElementById('dashboardClockDate');
+
+  if (!timeElement || !dateElement) return;
+
+  const timeFormatter = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  });
+
+  const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+
+  function updateDashboardClock() {
+    const now = new Date();
+    timeElement.textContent = timeFormatter.format(now);
+    dateElement.textContent = dateFormatter.format(now);
+  }
+
+  updateDashboardClock();
+  setInterval(updateDashboardClock, 1000);
+})();
+// END DASHBOARD CLOCK

@@ -1230,3 +1230,58 @@ body.embedded-open { overflow:hidden; }
     width:100%;
   }
 }
+
+
+/* DASHBOARD CLOCK */
+.dashboard-clock {
+  text-align: center;
+  flex-shrink: 0;
+  padding: 9px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(17, 24, 39, 0.35);
+  line-height: 1.35;
+}
+
+.dashboard-clock-time {
+  display: block;
+  color: var(--text);
+  font-size: clamp(22px, 2.5vw, 30px);
+  font-weight: 800;
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-clock-date {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 3px;
+  text-transform: capitalize;
+}
+
+.dashboard-clock-zone {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 2px;
+  letter-spacing: 1px;
+}
+
+@media (max-width: 620px) {
+  .header {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .dashboard-clock {
+    order: 3;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 12px;
+  }
+
+  .dashboard-clock-time {
+    font-size: 25px;
+  }
+}
+/* END DASHBOARD CLOCK */
