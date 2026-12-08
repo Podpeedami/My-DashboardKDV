@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mdkdv-pwa-v2.27.0-compose-delete';
+const CACHE_NAME = 'mdkdv-pwa-v2.28.0-compose-autodiscovery';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
