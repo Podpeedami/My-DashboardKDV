@@ -254,8 +254,6 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
 
-    restart: unless-stopped
-
   node-exporter:
     image: prom/node-exporter:v1.9.1
     container_name: my-dashboardkdv-node-exporter
@@ -387,8 +385,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    restart: unless-stopped
-
     restart: unless-stopped
 
   node-exporter:
