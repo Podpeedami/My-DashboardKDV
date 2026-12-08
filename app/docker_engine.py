@@ -83,6 +83,8 @@ async def _container_summary(item):
         "ports": _safe_ports(item.get("Ports")),
         "compose_project": str(labels.get("com.docker.compose.project") or ""),
         "compose_service": str(labels.get("com.docker.compose.service") or ""),
+        "compose_working_dir": str(labels.get("com.docker.compose.project.working_dir") or ""),
+        "compose_config_files": str(labels.get("com.docker.compose.project.config_files") or ""),
     }
 
 

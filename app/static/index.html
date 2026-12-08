@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png">
   <link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
   <title>My DashboardKDV</title>
-  <link rel="stylesheet" href="/static/style.css?v=78">
+  <link rel="stylesheet" href="/static/style.css?v=79">
 </head>
 <body>
 <div class="background"><div id="backgroundImage" class="background-image"></div></div>
@@ -126,13 +126,19 @@
         <h1 id="composePageTitle">Compose Manager</h1>
         <p>Редактирование /opt/docker-compose.yml</p>
       </div>
-      <button id="composeReloadButton" type="button">↻ Перезагрузить</button>
+      <div class="compose-header-actions"><button id="composeCreateProjectButton" type="button" onclick="createComposeProject()">＋ Новый проект</button><button id="composeReloadButton" type="button">↻ Перезагрузить</button></div>
     </header>
     <div class="compose-warning">
       <strong>Внимание: применение меняет Docker-контейнеры.</strong>
       <span>Сначала проверьте YAML и сохраните файл. Команда применения — только <code>docker compose up -d</code>; автоматического удаления контейнеров и <code>down -v</code> нет.</span>
     </div>
     <div id="composeMessage" class="docker-message" aria-live="polite"></div>
+    <div class="compose-project-picker">
+      <label for="composeProjectSelect">Compose-проект</label>
+      <select id="composeProjectSelect" onchange="selectComposeProject(this.value)" aria-label="Выбрать Compose-проект" disabled>
+        <option value="opt">Загрузка проектов…</option>
+      </select>
+    </div>
     <div class="compose-editor-toolbar">
       <span id="composeFileStatus">Загрузка файла…</span>
       <span id="composeValidationStatus">Не проверен</span>
@@ -682,7 +688,7 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=77"></script>
+<script src="/static/app.js?v=78"></script>
 
 </body>
 </html>
