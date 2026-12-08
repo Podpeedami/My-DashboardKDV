@@ -1994,15 +1994,23 @@ function composeSetMessage(message,isError=false){
 }
 function composeSetBusy(value){
   composeBusy=!!value;
-  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton','composeProjectSelect','composeCreateProjectButton']){
+  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton','composeProjectSelect','composeCreateProjectButton','composeDeleteProjectButton']){
     const button=document.getElementById(id);if(button)button.disabled=composeBusy;
   }
+  updateComposeProjectActions();
 }
 async function composeApi(url,options={}){
   const response=await fetch(url,{cache:'no-store',...options});
   let data={};try{data=await response.json()}catch(e){}
   if(!response.ok)throw new Error(data.detail||'Ошибка запроса к Compose Manager');
   return data;
+}
+function updateComposeProjectActions(){
+  const button=document.getElementById('composeDeleteProjectButton');
+  if(!button)return;
+  const selected=composeProjects.find(project=>project.id===composeProjectId);
+  button.hidden=!selected?.managed;
+  button.disabled=composeBusy||!selected?.managed;
 }
 function renderComposeBackups(items){
   const node=document.getElementById('composeBackups');if(!node)return;
@@ -2038,6 +2046,8 @@ async function loadComposeProjects(){
       select.value=composeProjectId;
       select.disabled=composeProjects.length===0;
     }
+    updateComposeProjectActions();
+    }
     const createButton=document.getElementById('composeCreateProjectButton');
     if(createButton)createButton.disabled=!data.creation_enabled;
     if(!composeProjects.length)throw new Error('Не найдены запущенные Compose-проекты с разрешёнными файлами.');
@@ -2072,6 +2082,7 @@ async function selectComposeProject(projectId){
     return;
   }
   composeProjectId=projectId;
+  updateComposeProjectActions();
   await loadComposeConfig();
 }
 async function loadComposeConfig(){
@@ -2135,6 +2146,26 @@ async function applyCompose(){
     const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash,project_id:composeProjectId})});
     composeSetMessage((data.message||'Конфигурация применена.')+(data.output?'\n'+data.output:''));
     await loadComposeBackups();
+  }catch(error){composeSetMessage(error.message,true);}
+  finally{composeSetBusy(false);}
+}
+async function deleteComposeProject(){
+  if(composeBusy)return;
+  const project=composeProjects.find(item=>item.id===composeProjectId);
+  if(!project?.managed){composeSetMessage('Удалять можно только пользовательские Compose-проекты.',true);return;}
+  const confirmed=confirm('Удалить проект «'+project.name+'» ('+project.id+')?\n\nБудут удалены контейнеры, сети, Compose-файл и папка проекта. Docker volumes сохранятся.\n\nОбразы будут удалены только если Docker не обнаружит другие контейнеры, использующие их. Системные проекты защищены.');
+  if(!confirmed)return;
+  composeSetBusy(true);composeSetMessage('Удаление проекта…');
+  try{
+    const data=await composeApi('/api/compose/projects/'+encodeURIComponent(composeProjectId),{method:'DELETE'});
+    composeBusy=false;
+    await loadComposeProjects();
+    const removed=(data.images_removed||[]).length;
+    const kept=(data.images_kept||[]).map(item=>item.image);
+    let message=(data.message||'Проект удалён.')+' Резервная копия: '+(data.backup||'создана')+'. Удалено образов: '+removed+'.';
+    if(kept.length)message+=' Оставлены образы (используются другими контейнерами или недоступны): '+kept.join(', ')+'.';
+    message+=' Резервные копии проекта сохранены: '+(data.backups_path||'');
+    composeSetMessage(message);
   }catch(error){composeSetMessage(error.message,true);}
   finally{composeSetBusy(false);}
 }
