@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import shutil
+import subprocess
 import socket
 import sqlite3
 import stat
@@ -204,7 +205,7 @@ ALLOWED_ICON_MIME = {
     "image/vnd.microsoft.icon": ".ico",
 }
 
-app = FastAPI(title="My DashboardKDV", version="2.25.0")
+app = FastAPI(title="My DashboardKDV", version="2.26.0")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/icons", StaticFiles(directory=ICONS_DIR), name="icons")
 app.mount("/backgrounds", StaticFiles(directory=BACKGROUNDS_DIR), name="backgrounds")
@@ -982,6 +983,179 @@ async def docker_container_action(container_id: str, action: str):
         raise HTTPException(502, "Docker Engine отклонил действие") from exc
     except (httpx.HTTPError, OSError) as exc:
         raise HTTPException(503, "Не удалось выполнить действие через Docker Engine") from exc
+
+
+
+# Docker Compose Manager is intentionally restricted to one mounted host file.
+COMPOSE_FILE = Path("/compose/docker-compose.yml")
+COMPOSE_BACKUPS_DIR = Path("/compose/backups")
+COMPOSE_BINARY = Path("/host/usr/libexec/docker/cli-plugins/docker-compose")
+COMPOSE_PROJECT_DIR = "/opt"
+COMPOSE_MAX_BYTES = 256 * 1024
+COMPOSE_BACKUP_RETENTION = 20
+COMPOSE_LOCK = threading.Lock()
+COMPOSE_BACKUP_RE = re.compile(r"^docker-compose-\d{8}-\d{6}-\d{6}\.yml$")
+
+
+class ComposeDocument(BaseModel):
+    content: str = Field(min_length=1, max_length=COMPOSE_MAX_BYTES)
+
+
+class ComposeSaveDocument(ComposeDocument):
+    expected_sha256: str = Field(min_length=64, max_length=64)
+
+
+class ComposeAction(BaseModel):
+    expected_sha256: str = Field(min_length=64, max_length=64)
+
+
+def _compose_paths_ready() -> None:
+    if not COMPOSE_BINARY.is_file() or not os.access(COMPOSE_BINARY, os.X_OK):
+        raise HTTPException(503, "Docker Compose CLI хоста недоступен")
+    if not COMPOSE_FILE.is_file() or not os.access(COMPOSE_FILE, os.R_OK | os.W_OK):
+        raise HTTPException(503, "Compose-файл не подключён для чтения и записи")
+    if not COMPOSE_BACKUPS_DIR.is_dir() or not os.access(COMPOSE_BACKUPS_DIR, os.W_OK):
+        raise HTTPException(503, "Каталог резервных копий не подключён для записи")
+
+
+def _compose_hash(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def _compose_run(arguments: list[str], *, input_text: str | None = None, timeout: int = 30) -> subprocess.CompletedProcess:
+    command = [str(COMPOSE_BINARY), "--project-directory", COMPOSE_PROJECT_DIR, "-f", *arguments]
+    try:
+        return subprocess.run(
+            command,
+            input=input_text,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            cwd=COMPOSE_PROJECT_DIR,
+            env={**os.environ, "DOCKER_CONFIG": "/root/.docker"},
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(504, "Команда Docker Compose превысила допустимое время выполнения") from exc
+    except OSError as exc:
+        raise HTTPException(503, f"Не удалось запустить Docker Compose: {exc}") from exc
+
+
+def _compose_validate_text(content: str) -> dict:
+    result = _compose_run(["-", "config", "--quiet"], input_text=content, timeout=30)
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "Неизвестная ошибка проверки").strip()
+        raise HTTPException(400, detail[-6000:])
+    return {"ok": True, "message": "Конфигурация корректна"}
+
+
+def _compose_current() -> tuple[str, str]:
+    try:
+        content = COMPOSE_FILE.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise HTTPException(500, f"Не удалось прочитать Compose-файл: {exc}") from exc
+    return content, _compose_hash(content)
+
+
+def _compose_create_backup() -> str:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    filename = f"docker-compose-{stamp}.yml"
+    destination = COMPOSE_BACKUPS_DIR / filename
+    try:
+        shutil.copy2(COMPOSE_FILE, destination)
+        backups = sorted(
+            (p for p in COMPOSE_BACKUPS_DIR.iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+        for old in backups[COMPOSE_BACKUP_RETENTION:]:
+            old.unlink(missing_ok=True)
+    except OSError as exc:
+        raise HTTPException(500, f"Не удалось создать резервную копию: {exc}") from exc
+    return filename
+
+
+def _compose_backup_list() -> list[dict]:
+    try:
+        paths = sorted(
+            (p for p in COMPOSE_BACKUPS_DIR.iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+        return [{"filename": p.name, "size": p.stat().st_size, "created_at": datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).isoformat()} for p in paths[:COMPOSE_BACKUP_RETENTION]]
+    except OSError as exc:
+        raise HTTPException(500, f"Не удалось прочитать список резервных копий: {exc}") from exc
+
+
+@app.get("/api/compose/config")
+def compose_get_config():
+    _compose_paths_ready()
+    content, digest = _compose_current()
+    if len(content.encode("utf-8")) > COMPOSE_MAX_BYTES:
+        raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
+    return {"content": content, "sha256": digest, "file": "/opt/docker-compose.yml", "backups": _compose_backup_list()}
+
+
+@app.post("/api/compose/validate")
+def compose_validate(payload: ComposeDocument):
+    _compose_paths_ready()
+    return _compose_validate_text(payload.content)
+
+
+@app.post("/api/compose/save")
+def compose_save(payload: ComposeSaveDocument):
+    _compose_paths_ready()
+    encoded = payload.content.encode("utf-8")
+    if len(encoded) > COMPOSE_MAX_BYTES:
+        raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
+    with COMPOSE_LOCK:
+        _, current_hash = _compose_current()
+        if not secrets.compare_digest(current_hash, payload.expected_sha256):
+            raise HTTPException(409, "Файл изменился на сервере. Перезагрузите его перед сохранением.")
+        _compose_validate_text(payload.content)
+        backup = _compose_create_backup()
+        try:
+            with COMPOSE_FILE.open("w", encoding="utf-8", newline="\n") as target:
+                target.write(payload.content)
+                target.flush()
+                os.fsync(target.fileno())
+        except OSError as exc:
+            raise HTTPException(500, f"Не удалось сохранить Compose-файл: {exc}") from exc
+        saved, digest = _compose_current()
+        return {"ok": True, "sha256": digest, "backup": backup, "message": "Файл сохранён. Контейнеры не изменялись."}
+
+
+@app.post("/api/compose/apply")
+def compose_apply(payload: ComposeAction):
+    _compose_paths_ready()
+    with COMPOSE_LOCK:
+        content, digest = _compose_current()
+        if not secrets.compare_digest(digest, payload.expected_sha256):
+            raise HTTPException(409, "Файл изменился после проверки. Обновите редактор и повторите действие.")
+        _compose_validate_text(content)
+        backup = _compose_create_backup()
+        result = _compose_run([str(COMPOSE_FILE), "up", "-d"], timeout=180)
+        output = (result.stdout + "\n" + result.stderr).strip()[-10000:]
+        if result.returncode:
+            raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\n{output}")
+        return {"ok": True, "backup": backup, "output": output, "message": "docker compose up -d выполнен"}
+
+
+@app.get("/api/compose/backups")
+def compose_backups():
+    _compose_paths_ready()
+    return {"backups": _compose_backup_list()}
+
+
+@app.get("/api/compose/backups/{filename}")
+def compose_download_backup(filename: str):
+    _compose_paths_ready()
+    if not COMPOSE_BACKUP_RE.fullmatch(filename):
+        raise HTTPException(400, "Недопустимое имя резервной копии")
+    path = COMPOSE_BACKUPS_DIR / filename
+    if not path.is_file():
+        raise HTTPException(404, "Резервная копия не найдена")
+    return FileResponse(path, media_type="text/yaml", filename=filename)
 
 
 @app.get("/api/server/metrics")
