@@ -21,6 +21,8 @@ let composeOriginalContent = '';
 let composeServerHash = '';
 let composeValidatedContent = null;
 let composeBusy = false;
+let composeProjectId = 'opt';
+let composeProjects = [];
 
 
 
@@ -1992,7 +1994,7 @@ function composeSetMessage(message,isError=false){
 }
 function composeSetBusy(value){
   composeBusy=!!value;
-  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton']){
+  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton','composeProjectSelect']){
     const button=document.getElementById(id);if(button)button.disabled=composeBusy;
   }
 }
@@ -2005,7 +2007,7 @@ async function composeApi(url,options={}){
 function renderComposeBackups(items){
   const node=document.getElementById('composeBackups');if(!node)return;
   if(!items?.length){node.innerHTML='<div class="compose-backup-empty">Резервных копий пока нет.</div>';return;}
-  node.innerHTML=items.map(item=>'<div class="compose-backup-row"><div><strong>'+escapeHtml(item.filename)+'</strong><small>'+formatServerBytes(item.size)+' · '+escapeHtml(new Date(item.created_at).toLocaleString('ru-RU'))+'</small></div><a href="/api/compose/backups/'+encodeURIComponent(item.filename)+'">Скачать</a></div>').join('');
+  node.innerHTML=items.map(item=>'<div class="compose-backup-row"><div><strong>'+escapeHtml(item.filename)+'</strong><small>'+formatServerBytes(item.size)+' · '+escapeHtml(new Date(item.created_at).toLocaleString('ru-RU'))+'</small></div><a href="/api/compose/backups/'+encodeURIComponent(item.filename)+'?project_id='+encodeURIComponent(composeProjectId)+'">Скачать</a></div>').join('');
 }
 function highlightComposeYaml(){
   const editor=document.getElementById('composeEditor');
@@ -2025,12 +2027,40 @@ function highlightComposeYaml(){
   layer.scrollTop=editor.scrollTop;
   layer.scrollLeft=editor.scrollLeft;
 }
+async function loadComposeProjects(){
+  const select=document.getElementById('composeProjectSelect');
+  try{
+    const data=await composeApi('/api/compose/projects');
+    composeProjects=Array.isArray(data.projects)?data.projects:[];
+    if(select){
+      select.innerHTML=composeProjects.map(project=>'<option value="'+escapeHtml(project.id)+'">'+escapeHtml(project.name)+' · '+escapeHtml(project.id)+' ('+Number(project.running||0)+'/'+Number(project.containers||0)+' работает)</option>').join('');
+      if(!composeProjects.some(project=>project.id===composeProjectId)&&composeProjects.length)composeProjectId=composeProjects[0].id;
+      select.value=composeProjectId;
+      select.disabled=composeProjects.length===0;
+    }
+    if(!composeProjects.length)throw new Error('Не найдены запущенные Compose-проекты с разрешёнными файлами.');
+    await loadComposeConfig();
+  }catch(error){
+    composeSetMessage(error.message,true);
+    const editor=document.getElementById('composeEditor');if(editor)editor.disabled=true;
+  }
+}
+async function selectComposeProject(projectId){
+  if(composeBusy||!composeProjects.some(project=>project.id===projectId))return;
+  const editor=document.getElementById('composeEditor');
+  if(editor&&editor.value!==composeOriginalContent&&!confirm('Есть несохранённые изменения. Переключиться на другой проект без сохранения?')){
+    const select=document.getElementById('composeProjectSelect');if(select)select.value=composeProjectId;
+    return;
+  }
+  composeProjectId=projectId;
+  await loadComposeConfig();
+}
 async function loadComposeConfig(){
   if(composeBusy)return;
   composeSetBusy(true);composeSetMessage('');
   const editor=document.getElementById('composeEditor');
   try{
-    const data=await composeApi('/api/compose/config');
+    const data=await composeApi('/api/compose/config?project_id='+encodeURIComponent(composeProjectId));
     composeOriginalContent=data.content;composeServerHash=data.sha256;composeValidatedContent=null;
     if(editor){editor.value=data.content;editor.disabled=false;highlightComposeYaml();}
     const fileStatus=document.getElementById('composeFileStatus');
@@ -2038,7 +2068,7 @@ async function loadComposeConfig(){
     const validation=document.getElementById('composeValidationStatus');
     if(validation)validation.textContent='Не проверен';
     renderComposeBackups(data.backups||[]);
-    composeSetMessage('Файл загружен. Изменения ещё не сохранены.');
+    composeSetMessage('Файл проекта загружен. Изменения ещё не сохранены.');
   }catch(error){
     if(editor){editor.value='';editor.disabled=true;}
     composeSetMessage(error.message,true);
@@ -2051,7 +2081,7 @@ async function validateCompose(){
   composeSetBusy(true);composeSetMessage('');
   const status=document.getElementById('composeValidationStatus');
   try{
-    const data=await composeApi('/api/compose/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});
+    const data=await composeApi('/api/compose/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content,project_id:composeProjectId})});
     composeValidatedContent=content;
     if(status)status.textContent='✓ Проверка пройдена';
     composeSetMessage(data.message||'YAML корректен.');
@@ -2066,7 +2096,7 @@ async function saveCompose(){
   if(!composeServerHash){composeSetMessage('Сначала загрузите Compose-файл.',true);return;}
   composeSetBusy(true);composeSetMessage('');
   try{
-    const data=await composeApi('/api/compose/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content,expected_sha256:composeServerHash})});
+    const data=await composeApi('/api/compose/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content,expected_sha256:composeServerHash,project_id:composeProjectId})});
     composeOriginalContent=content;composeServerHash=data.sha256;composeValidatedContent=content;
     const status=document.getElementById('composeValidationStatus');if(status)status.textContent='✓ Проверка пройдена';
     composeSetMessage('Файл сохранён. Резервная копия: '+data.backup+'. Контейнеры не перезапускались.');
@@ -2079,17 +2109,17 @@ async function applyCompose(){
   const content=document.getElementById('composeEditor')?.value||'';
   if(content!==composeOriginalContent){composeSetMessage('Сначала сохраните изменения.',true);return;}
   if(composeValidatedContent!==content){composeSetMessage('Сначала выполните проверку YAML.',true);return;}
-  if(!confirm('Применить /opt/docker-compose.yml командой docker compose up -d?\n\nКонтейнеры могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
+  const selectedProject=composeProjects.find(project=>project.id===composeProjectId);\n  if(!confirm('Применить '+(selectedProject?.file||'Compose-файл')+' командой docker compose up -d?\\n\\nКонтейнеры проекта могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
   composeSetBusy(true);composeSetMessage('Выполняется docker compose up -d…');
   try{
-    const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash})});
+    const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash,project_id:composeProjectId})});
     composeSetMessage((data.message||'Конфигурация применена.')+(data.output?'\n'+data.output:''));
     await loadComposeBackups();
   }catch(error){composeSetMessage(error.message,true);}
   finally{composeSetBusy(false);}
 }
 async function loadComposeBackups(){
-  try{const data=await composeApi('/api/compose/backups');renderComposeBackups(data.backups||[]);}
+  try{const data=await composeApi('/api/compose/backups?project_id='+encodeURIComponent(composeProjectId));renderComposeBackups(data.backups||[]);}
   catch(error){const node=document.getElementById('composeBackups');if(node)node.textContent=error.message;}
 }
 // END DOCKER COMPOSE MANAGER
