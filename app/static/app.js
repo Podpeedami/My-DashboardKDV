@@ -17,6 +17,10 @@ let serverRefreshTimer = null;
 let serverHistoryPeriod = '1h';
 let serverHistoryPoints = [];
 let serverHistoryRequest = 0;
+let composeOriginalContent = '';
+let composeServerHash = '';
+let composeValidatedContent = null;
+let composeBusy = false;
 
 
 
@@ -1812,12 +1816,13 @@ function escapeAttr(v){return escapeHtml(v)}
 
 // DOCKER MONITOR — read-only container overview.
 function switchAppView(view){
-  const next = ['docker','server'].includes(view) ? view : 'dashboard';
+  const next = ['docker','server','compose'].includes(view) ? view : 'dashboard';
   activeAppView = next;
   document.getElementById('dashboardPage')?.classList.toggle('hidden', next !== 'dashboard');
   document.getElementById('dockerPage')?.classList.toggle('hidden', next !== 'docker');
   document.getElementById('serverPage')?.classList.toggle('hidden', next !== 'server');
-  for(const name of ['Dashboard','Docker','Server']){
+  document.getElementById('composePage')?.classList.toggle('hidden', next !== 'compose');
+  for(const name of ['Dashboard','Docker','Server','Compose']){
     const key=name.toLowerCase();
     document.getElementById('nav'+name)?.classList.toggle('active', next===key);
     document.getElementById('nav'+name)?.setAttribute('aria-current',next===key?'page':'false');
@@ -1830,6 +1835,8 @@ function switchAppView(view){
   }else if(next==='server'){
     loadServerMetrics();
     serverRefreshTimer=setInterval(()=>loadServerMetrics(true),30000);
+  }else if(next==='compose'){
+    loadComposeConfig();
   }
 }
 
@@ -1978,6 +1985,98 @@ function refreshDockerFilter(){
 }
 // END DOCKER MONITOR
 
+// DOCKER COMPOSE MANAGER — restricted to the single host Compose file.
+function composeSetMessage(message,isError=false){
+  const node=document.getElementById('composeMessage');
+  if(node)node.innerHTML=message?'<div class="docker-empty'+(isError?' error':'')+'">'+escapeHtml(message)+'</div>':'';
+}
+function composeSetBusy(value){
+  composeBusy=!!value;
+  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton']){
+    const button=document.getElementById(id);if(button)button.disabled=composeBusy;
+  }
+}
+async function composeApi(url,options={}){
+  const response=await fetch(url,{cache:'no-store',...options});
+  let data={};try{data=await response.json()}catch(e){}
+  if(!response.ok)throw new Error(data.detail||'Ошибка запроса к Compose Manager');
+  return data;
+}
+function renderComposeBackups(items){
+  const node=document.getElementById('composeBackups');if(!node)return;
+  if(!items?.length){node.innerHTML='<div class="compose-backup-empty">Резервных копий пока нет.</div>';return;}
+  node.innerHTML=items.map(item=>'<div class="compose-backup-row"><div><strong>'+escapeHtml(item.filename)+'</strong><small>'+formatServerBytes(item.size)+' · '+escapeHtml(new Date(item.created_at).toLocaleString('ru-RU'))+'</small></div><a href="/api/compose/backups/'+encodeURIComponent(item.filename)+'">Скачать</a></div>').join('');
+}
+async function loadComposeConfig(){
+  if(composeBusy)return;
+  composeSetBusy(true);composeSetMessage('');
+  const editor=document.getElementById('composeEditor');
+  try{
+    const data=await composeApi('/api/compose/config');
+    composeOriginalContent=data.content;composeServerHash=data.sha256;composeValidatedContent=null;
+    if(editor){editor.value=data.content;editor.disabled=false;}
+    const fileStatus=document.getElementById('composeFileStatus');
+    if(fileStatus)fileStatus.textContent=data.file+' · '+data.content.length.toLocaleString('ru-RU')+' символов';
+    const validation=document.getElementById('composeValidationStatus');
+    if(validation)validation.textContent='Не проверен';
+    renderComposeBackups(data.backups||[]);
+    composeSetMessage('Файл загружен. Изменения ещё не сохранены.');
+  }catch(error){
+    if(editor){editor.value='';editor.disabled=true;}
+    composeSetMessage(error.message,true);
+    const fileStatus=document.getElementById('composeFileStatus');if(fileStatus)fileStatus.textContent='Файл недоступен';
+  }finally{composeSetBusy(false);}
+}
+async function validateCompose(){
+  if(composeBusy)return;
+  const content=document.getElementById('composeEditor')?.value||'';
+  composeSetBusy(true);composeSetMessage('');
+  const status=document.getElementById('composeValidationStatus');
+  try{
+    const data=await composeApi('/api/compose/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});
+    composeValidatedContent=content;
+    if(status)status.textContent='✓ Проверка пройдена';
+    composeSetMessage(data.message||'YAML корректен.');
+  }catch(error){
+    composeValidatedContent=null;if(status)status.textContent='✕ Ошибка проверки';
+    composeSetMessage(error.message,true);
+  }finally{composeSetBusy(false);}
+}
+async function saveCompose(){
+  if(composeBusy)return;
+  const content=document.getElementById('composeEditor')?.value||'';
+  if(!composeServerHash){composeSetMessage('Сначала загрузите Compose-файл.',true);return;}
+  composeSetBusy(true);composeSetMessage('');
+  try{
+    const data=await composeApi('/api/compose/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content,expected_sha256:composeServerHash})});
+    composeOriginalContent=content;composeServerHash=data.sha256;composeValidatedContent=content;
+    const status=document.getElementById('composeValidationStatus');if(status)status.textContent='✓ Проверка пройдена';
+    composeSetMessage('Файл сохранён. Резервная копия: '+data.backup+'. Контейнеры не перезапускались.');
+    await loadComposeBackups();
+  }catch(error){composeSetMessage(error.message,true);}
+  finally{composeSetBusy(false);}
+}
+async function applyCompose(){
+  if(composeBusy)return;
+  const content=document.getElementById('composeEditor')?.value||'';
+  if(content!==composeOriginalContent){composeSetMessage('Сначала сохраните изменения.',true);return;}
+  if(composeValidatedContent!==content){composeSetMessage('Сначала выполните проверку YAML.',true);return;}
+  if(!confirm('Применить /opt/docker-compose.yml командой docker compose up -d?\\n\\nКонтейнеры могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
+  composeSetBusy(true);composeSetMessage('Выполняется docker compose up -d…');
+  try{
+    const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash})});
+    composeSetMessage((data.message||'Конфигурация применена.')+(data.output?'\\n'+data.output:''));
+    await loadComposeBackups();
+  }catch(error){composeSetMessage(error.message,true);}
+  finally{composeSetBusy(false);}
+}
+async function loadComposeBackups(){
+  try{const data=await composeApi('/api/compose/backups');renderComposeBackups(data.backups||[]);}
+  catch(error){const node=document.getElementById('composeBackups');if(node)node.textContent=error.message;}
+}
+// END DOCKER COMPOSE MANAGER
+
+
 function formatServerBytes(value){
   const bytes=Math.max(0,Number(value)||0);
   if(bytes<1024)return bytes.toFixed(0)+' B';
@@ -2124,6 +2223,15 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('navDashboard')?.addEventListener('click',()=>switchAppView('dashboard'));
   document.getElementById('navDocker')?.addEventListener('click',()=>switchAppView('docker'));
   document.getElementById('navServer')?.addEventListener('click',()=>switchAppView('server'));
+  document.getElementById('navCompose')?.addEventListener('click',()=>switchAppView('compose'));
+  document.getElementById('composeReloadButton')?.addEventListener('click',loadComposeConfig);
+  document.getElementById('composeValidateButton')?.addEventListener('click',validateCompose);
+  document.getElementById('composeSaveButton')?.addEventListener('click',saveCompose);
+  document.getElementById('composeApplyButton')?.addEventListener('click',applyCompose);
+  document.getElementById('composeEditor')?.addEventListener('input',()=>{
+    composeValidatedContent=null;
+    const status=document.getElementById('composeValidationStatus');if(status)status.textContent='Есть изменения';
+  });
   document.getElementById('serverRefreshButton')?.addEventListener('click',()=>loadServerMetrics());
   document.getElementById('dockerRefreshButton')?.addEventListener('click',()=>loadDockerContainers());
   document.getElementById('dockerContainerList')?.addEventListener('click',event=>{
