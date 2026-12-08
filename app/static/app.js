@@ -2109,7 +2109,8 @@ async function applyCompose(){
   const content=document.getElementById('composeEditor')?.value||'';
   if(content!==composeOriginalContent){composeSetMessage('Сначала сохраните изменения.',true);return;}
   if(composeValidatedContent!==content){composeSetMessage('Сначала выполните проверку YAML.',true);return;}
-  const selectedProject=composeProjects.find(project=>project.id===composeProjectId);\n  if(!confirm('Применить '+(selectedProject?.file||'Compose-файл')+' командой docker compose up -d?\\n\\nКонтейнеры проекта могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
+  const selectedProject=composeProjects.find(project=>project.id===composeProjectId);
+  if(!confirm('Применить '+(selectedProject?.file||'Compose-файл')+' командой docker compose up -d?\n\nКонтейнеры проекта могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
   composeSetBusy(true);composeSetMessage('Выполняется docker compose up -d…');
   try{
     const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash,project_id:composeProjectId})});
