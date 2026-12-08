@@ -1195,10 +1195,16 @@ async def compose_projects():
 
 
 @app.post("/api/compose/projects")
-def compose_create_project(payload: ComposeCreateProject):
+async def compose_create_project(payload: ComposeCreateProject):
     project_id = payload.project_id
     if project_id in COMPOSE_PROJECTS:
         raise HTTPException(409, "Проект с таким именем уже зарезервирован")
+    try:
+        docker_data = await list_containers()
+    except Exception as exc:
+        raise HTTPException(503, "Не удалось проверить имя проекта в Docker") from exc
+    if any(str(item.get("compose_project") or "") == project_id for item in docker_data.get("containers", [])):
+        raise HTTPException(409, "Compose-проект с таким именем уже существует в Docker")
     if not COMPOSE_MANAGED_DIR.is_dir() or not os.access(COMPOSE_MANAGED_DIR, os.W_OK):
         raise HTTPException(503, "Каталог /opt/compose-projects не подключён для записи")
     project_dir = COMPOSE_MANAGED_DIR / project_id
