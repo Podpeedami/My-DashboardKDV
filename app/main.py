@@ -1020,6 +1020,7 @@ COMPOSE_DISCOVERY_ROOTS = tuple(
     for value in os.getenv("COMPOSE_DISCOVERY_ROOTS", "/opt,/srv/compose").split(",")
     if value.strip()
 )
+COMPOSE_DISCOVERED_PROJECTS = {}
 
 
 def _inside_compose_discovery_root(path: Path) -> bool:
@@ -1069,11 +1070,17 @@ async def _discover_external_compose_projects(containers: list[dict]) -> dict:
         *(container_mounts(str(item.get("id") or "")) for item in containers),
         return_exceptions=True,
     )
-    mounts = [
-        mount
-        for result in mount_results if isinstance(result, list)
-        for mount in result
-    ]
+    mounts_by_container = {
+        str(item.get("id") or ""): result
+        for item, result in zip(containers, mount_results)
+        if isinstance(result, list)
+    }
+    mounts = [mount for result in mounts_by_container.values() for mount in result]
+    dashboard = next(
+        (item for item in containers if "my-dashboardkdv" in (item.get("names") or [])),
+        None,
+    )
+    dashboard_mounts = mounts_by_container.get(str((dashboard or {}).get("id") or ""), [])
     discovered = {}
     for container in containers:
         project_id = str(container.get("compose_project") or "")
@@ -1094,21 +1101,32 @@ async def _discover_external_compose_projects(containers: list[dict]) -> dict:
         if host_file is None:
             continue
 
-        # Prefer a matching in-container bind mount (which may be writable).
-        # Otherwise use the read-only host-root mount for safe discovery.
+        # The host-root mount is read-only. A project is editable only when
+        # Dashboard itself has a writable bind mount covering the host path.
         direct_file = Path(str(host_file))
         mounted_file = Path("/host") / host_file.relative_to("/")
+        direct_mounts = []
+        for mount in dashboard_mounts:
+            destination = Path(str(mount.get("destination") or ""))
+            try:
+                host_file.relative_to(destination)
+            except ValueError:
+                continue
+            direct_mounts.append((len(destination.parts), bool(mount.get("rw"))))
+        writable_mount = max(direct_mounts, default=(0, False))[1]
         app_file = direct_file if direct_file.is_file() else mounted_file
         if not app_file.is_file():
             continue
+        editable = app_file == direct_file and writable_mount
         discovered[project_id] = {
             "name": project_id,
             "host_file": str(host_file),
             "file": app_file,
             "project_dir": app_file.parent,
-            "backup_dir": COMPOSE_BACKUPS_DIR / "discovered" / project_id,
+            "backup_dir": DATA_DIR / "compose-backups" / project_id,
             "managed": False,
             "discovered": True,
+            "editable": editable,
         }
     return discovered
 
@@ -1132,7 +1150,7 @@ class ComposeCreateProject(BaseModel):
 
 
 def _compose_project(project_id: str) -> dict:
-    project = COMPOSE_PROJECTS.get(project_id)
+    project = COMPOSE_PROJECTS.get(project_id) or COMPOSE_DISCOVERED_PROJECTS.get(project_id)
     if project:
         return project
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project_id):
@@ -1159,13 +1177,18 @@ def _compose_project(project_id: str) -> dict:
     }
 
 
-def _compose_paths_ready(project: dict) -> None:
+def _compose_paths_ready(project: dict, *, require_write: bool = True) -> None:
     if not COMPOSE_BINARY.is_file() or not os.access(COMPOSE_BINARY, os.X_OK):
         raise HTTPException(503, "Docker Compose CLI хоста недоступен")
     compose_file = project["file"]
     project_dir = project["project_dir"]
-    if not project_dir.is_dir() or not compose_file.is_file() or not os.access(compose_file, os.R_OK | os.W_OK):
-        raise HTTPException(503, "Compose-файл проекта не подключён для чтения и записи")
+    required_access = os.R_OK | (os.W_OK if require_write else 0)
+    if not project_dir.is_dir() or not compose_file.is_file() or not os.access(compose_file, required_access):
+        raise HTTPException(503, "Compose-файл проекта недоступен для требуемого доступа")
+    if not require_write:
+        return
+    if project.get("discovered") and not project.get("editable"):
+        raise HTTPException(403, "Этот Compose-проект доступен только для просмотра. Подключите его каталог в Dashboard с правом записи.")
     backup_dir = project["backup_dir"]
     try:
         backup_dir.mkdir(parents=True, exist_ok=True)
@@ -1234,6 +1257,8 @@ def _compose_create_backup(project: dict) -> str:
 
 
 def _compose_backup_list(project: dict) -> list[dict]:
+    if not project["backup_dir"].is_dir():
+        return []
     try:
         paths = sorted(
             (p for p in project["backup_dir"].iterdir() if p.is_file() and COMPOSE_BACKUP_RE.fullmatch(p.name)),
@@ -1270,6 +1295,8 @@ async def compose_projects():
             entry["services"].add(str(container["compose_service"]))
 
     external_projects = await _discover_external_compose_projects(containers)
+    COMPOSE_DISCOVERED_PROJECTS.clear()
+    COMPOSE_DISCOVERED_PROJECTS.update(external_projects)
     for container in containers:
         project_id = str(container.get("compose_project") or "")
         if project_id not in external_projects:
@@ -1295,6 +1322,7 @@ async def compose_projects():
         if not found["containers"] and not project.get("managed"):
             continue
         file_ok = project["file"].is_file() and os.access(project["file"], os.R_OK | os.W_OK)
+        editable = bool(project.get("editable")) if project.get("discovered") else file_ok
         result.append({
             "id": project_id,
             "name": project.get("name", project_id),
@@ -1302,7 +1330,7 @@ async def compose_projects():
             "containers": found["containers"],
             "running": found["running"],
             "services": sorted(found["services"]),
-            "editable": file_ok and not project.get("discovered", False),
+            "editable": editable,
             "managed": bool(project.get("managed")),
             "discovered": bool(project.get("discovered", False)),
         })
@@ -1312,7 +1340,7 @@ async def compose_projects():
 @app.post("/api/compose/projects")
 async def compose_create_project(payload: ComposeCreateProject):
     project_id = payload.project_id
-    if project_id in COMPOSE_PROJECTS:
+    if project_id in COMPOSE_PROJECTS or project_id in COMPOSE_DISCOVERED_PROJECTS:
         raise HTTPException(409, "Проект с таким именем уже зарезервирован")
     try:
         docker_data = await list_containers()
@@ -1425,7 +1453,7 @@ def compose_delete_project(project_id: str):
 @app.get("/api/compose/config")
 def compose_get_config(project_id: str = "opt"):
     project = _compose_project(project_id)
-    _compose_paths_ready(project)
+    _compose_paths_ready(project, require_write=not project.get("discovered") or bool(project.get("editable")))
     content, digest = _compose_current(project)
     if len(content.encode("utf-8")) > COMPOSE_MAX_BYTES:
         raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
