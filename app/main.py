@@ -43,6 +43,7 @@ TILE_BACKGROUNDS_DIR = DATA_DIR / "tile-backgrounds"
 BACKUPS_DIR = DATA_DIR / "backups"
 STATIC_DIR = BASE_DIR / "static"
 DOCKER_API_URL = os.getenv("DOCKER_API_URL", "").strip().rstrip("/")
+NODE_EXPORTER_URL = os.getenv("NODE_EXPORTER_URL", "http://node-exporter:9100/metrics").strip()
 
 # Embedded-app reverse proxy sessions. The iframe is served from the same
 # Dashboard origin so apps that rely on first-party cookies (notably mStream)
@@ -1006,7 +1007,7 @@ def _parse_prometheus_metrics(payload: str):
         name, labels_raw, raw_value = match.groups()
         labels = {}
         if labels_raw:
-            labels = dict(re.findall(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:\\\\.|[^"])*)"', labels_raw))
+            labels = dict(re.findall(r'([a-zA-Z_][a-zA-Z0-9_]*)="([^"]*)"', labels_raw))
         try:
             value = float(raw_value)
         except ValueError:
@@ -1063,7 +1064,7 @@ async def server_metrics():
     memory_available = _metric_sum(metrics, "node_memory_MemAvailable_bytes")
     swap_total = _metric_sum(metrics, "node_memory_SwapTotal_bytes")
     swap_free = _metric_sum(metrics, "node_memory_SwapFree_bytes")
-    uptime = max(0.0, now - now + _metric_sum(metrics, "node_time_seconds") -
+    uptime = max(0.0, _metric_sum(metrics, "node_time_seconds") -
                  _metric_sum(metrics, "node_boot_time_seconds"))
     disks = []
     ignored_fs = {"tmpfs", "devtmpfs", "overlay", "squashfs", "proc", "sysfs", "cgroup", "cgroup2",
