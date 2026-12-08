@@ -1372,3 +1372,31 @@ body.embedded-open { overflow:hidden; }
   .dashboard-clock-zone {font-size:8px}
 }
 /* END SIDEBAR CLOCK */
+
+
+/* 2.22.0 — host server monitoring */
+.server-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 14px}
+.server-stat,.server-panel{min-width:0;padding:17px 18px;border:1px solid var(--line);border-radius:15px;background:var(--card);backdrop-filter:blur(var(--dashboard-card-blur,6px))}
+.server-stat{display:flex;flex-direction:column;gap:8px}
+.server-stat>span,.server-stat small,.server-muted,.server-disk small{color:var(--muted);font-size:11px}
+.server-stat strong{font-size:clamp(21px,2.4vw,29px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.server-stat small{min-height:28px;line-height:1.4}
+.server-meter{height:7px;overflow:hidden;border-radius:20px;background:var(--line)}
+.server-meter i{display:block;height:100%;border-radius:20px;background:var(--accent);transition:width .25s ease}
+.server-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.server-panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.server-panel-heading strong{font-size:14px}.server-panel-heading span{color:var(--muted);font-size:11px}
+.server-chart{height:150px;position:relative;color:var(--accent);background:repeating-linear-gradient(to bottom,transparent 0,transparent 36px,var(--line) 37px)}
+.server-chart svg{width:100%;height:125px;overflow:visible}
+.server-chart-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}
+.server-chart-empty{height:125px;display:grid;place-items:center;color:var(--muted);font-size:11px}
+.server-muted{margin-top:12px}
+.server-disks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 22px}
+.server-disk{min-width:0}.server-disk-heading{display:flex;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:12px}
+.server-disk-heading strong{overflow-wrap:anywhere}.server-disk small{display:block;margin-top:7px}
+.server-network{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.server-network>div{display:flex;flex-direction:column;gap:8px}.server-network span{color:var(--muted);font-size:11px}.server-network strong{font-size:21px;font-variant-numeric:tabular-nums}
+.server-panels-secondary{margin-top:12px}
+@media(max-width:980px){.server-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.server-panels{grid-template-columns:1fr}.server-disks{grid-template-columns:1fr}.server-stat{padding:14px}}
+@media(max-width:440px){.server-overview{gap:8px}.server-stat{padding:12px}.server-stat strong{font-size:21px}.server-network{grid-template-columns:1fr}}
