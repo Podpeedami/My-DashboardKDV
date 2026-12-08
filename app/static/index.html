@@ -137,7 +137,10 @@
       <span id="composeFileStatus">Загрузка файла…</span>
       <span id="composeValidationStatus">Не проверен</span>
     </div>
-    <textarea id="composeEditor" class="compose-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Docker Compose YAML" placeholder="Загрузка /opt/docker-compose.yml…"></textarea>
+    <div class="compose-editor-wrap">
+      <pre id="composeHighlight" class="compose-highlight" aria-hidden="true"></pre>
+      <textarea id="composeEditor" class="compose-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Docker Compose YAML" placeholder="Загрузка /opt/docker-compose.yml…"></textarea>
+    </div>
     <div class="compose-actions">
       <button id="composeValidateButton" type="button">✓ Проверить YAML</button>
       <button id="composeSaveButton" type="button">Сохранить</button>
