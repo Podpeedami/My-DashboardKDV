@@ -1001,6 +1001,10 @@ class ComposeDocument(BaseModel):
     content: str = Field(min_length=1, max_length=COMPOSE_MAX_BYTES)
 
 
+class ComposeSaveDocument(ComposeDocument):
+    expected_sha256: str = Field(min_length=64, max_length=64)
+
+
 class ComposeAction(BaseModel):
     expected_sha256: str = Field(min_length=64, max_length=64)
 
@@ -1099,16 +1103,15 @@ def compose_validate(payload: ComposeDocument):
 
 
 @app.post("/api/compose/save")
-def compose_save(payload: ComposeDocument):
+def compose_save(payload: ComposeSaveDocument):
     _compose_paths_ready()
     encoded = payload.content.encode("utf-8")
     if len(encoded) > COMPOSE_MAX_BYTES:
         raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
     with COMPOSE_LOCK:
         _, current_hash = _compose_current()
-        # Prevent overwriting edits made outside Dashboard since the editor loaded.
-        # The client may omit no version token: the expected hash is sent separately
-        # through the request header populated by the UI.
+        if not secrets.compare_digest(current_hash, payload.expected_sha256):
+            raise HTTPException(409, "Файл изменился на сервере. Перезагрузите его перед сохранением.")
         _compose_validate_text(payload.content)
         backup = _compose_create_backup()
         try:
