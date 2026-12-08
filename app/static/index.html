@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png">
   <link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
   <title>My DashboardKDV</title>
-  <link rel="stylesheet" href="/static/style.css?v=73">
+  <link rel="stylesheet" href="/static/style.css?v=74">
 </head>
 <body>
 <div class="background"><div id="backgroundImage" class="background-image"></div></div>
@@ -37,6 +37,9 @@
       </button>
       <button id="navServer" class="sidebar-nav-item" type="button" data-view="server">
         <span class="sidebar-nav-icon">📈</span><span>Мониторинг сервера</span>
+      </button>
+      <button id="navServices" class="sidebar-nav-item" type="button" data-view="services">
+        <span class="sidebar-nav-icon">🌐</span><span>Мониторинг сервисов</span>
       </button>
     </nav>
     <div class="sidebar-footer"><span class="sidebar-footer-dot"></span> My DashboardKDV</div>
@@ -154,6 +157,31 @@
       </article>
     </section>
     <div id="serverUpdatedAt" class="docker-updated-at">Данные ещё не загружены</div>
+  </section>
+
+  <section id="servicesPage" class="view-page hidden" aria-labelledby="servicesPageTitle">
+    <header class="docker-page-header">
+      <div>
+        <div class="brand">APPLICATION HEALTH</div>
+        <h1 id="servicesPageTitle">Мониторинг сервисов</h1>
+        <p>Доступность и время отклика приложений Dashboard</p>
+      </div>
+      <button id="servicesRefreshButton" type="button">↻ Проверить сейчас</button>
+    </header>
+    <section id="servicesOverview" class="docker-overview" aria-live="polite"></section>
+    <div class="docker-toolbar">
+      <input id="servicesSearch" type="search" placeholder="Поиск приложения или адреса…" aria-label="Поиск сервисов">
+      <select id="servicesStateFilter" aria-label="Фильтр по состоянию">
+        <option value="all">Все состояния</option>
+        <option value="online">Доступны</option>
+        <option value="degraded">С ошибками</option>
+        <option value="offline">Недоступны</option>
+        <option value="disabled">Отключены</option>
+      </select>
+      <span id="servicesUpdatedAt" class="docker-updated-at">Данные ещё не загружены</span>
+    </div>
+    <div id="servicesMessage" class="docker-message" aria-live="polite"></div>
+    <section id="servicesList" class="services-list" aria-live="polite"></section>
   </section>
   </main>
 </div>
