@@ -1265,7 +1265,7 @@ body.embedded-open { overflow:hidden; }
 .docker-toolbar input{flex:1;min-width:160px}.docker-toolbar select{min-width:150px}
 .docker-updated-at{color:var(--muted);font-size:11px;white-space:nowrap}
 .docker-message:empty{display:none}
-.docker-container-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px};align-items:start
+.docker-container-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .docker-container-card{min-width:0;padding:16px 17px;border:1px solid var(--line);border-radius:15px;background:var(--card);backdrop-filter:blur(var(--dashboard-card-blur,6px))}
 .docker-container-main{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .docker-container-identity{display:flex;align-items:center;gap:11px;min-width:0}
@@ -1278,6 +1278,11 @@ body.embedded-open { overflow:hidden; }
 .docker-state-dot.stopped{background:#e05252}
 .docker-state-badge{flex:0 0 auto;padding:5px 8px;border-radius:8px;background:var(--panel2);color:var(--muted);font-size:10px;font-weight:750}
 .docker-state-badge.running{background:#45d4831a;color:#45d483}.docker-state-badge.restarting{background:#e9b65c1a;color:#d9a64e}.docker-state-badge.stopped{background:#e052521a;color:#e58b8b}
+.docker-container-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.docker-action-button{min-height:34px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);font:inherit;font-size:11px;font-weight:650;cursor:pointer}
+.docker-action-button.primary{border-color:#45d48366;background:#45d48318;color:#45d483}
+.docker-action-button.danger{border-color:#e0525266;background:#e0525218;color:#e58b8b}
+.docker-action-button:disabled{opacity:.55;cursor:wait}
 .docker-container-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:15px;color:var(--muted);font-size:11px}
 .docker-container-meta span{min-width:0;overflow-wrap:anywhere}
 .docker-container-meta b,.docker-container-details b{color:var(--text);font-weight:650}
