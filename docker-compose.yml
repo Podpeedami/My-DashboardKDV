@@ -15,8 +15,6 @@ services:
     restart: unless-stopped
 
   docker-api-proxy:
-    build:
-      context: ./docker-api-proxy
     image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
     container_name: my-dashboardkdv-docker-proxy
     volumes:

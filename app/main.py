@@ -885,7 +885,7 @@ async def docker_containers():
         return {
             "configured": False,
             "online": False,
-            "error": "Docker Monitor не настроен. Укажите DOCKER_API_URL и подключите read-only Docker socket proxy.",
+            "error": "Docker Monitor не настроен. Укажите DOCKER_API_URL и подключите изолированный read-only Docker API proxy.",
             "containers": [],
         }
 
@@ -962,7 +962,7 @@ async def docker_containers():
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise HTTPException(
             503,
-            "Docker API недоступен. Проверьте read-only docker-socket-proxy и его подключение к Docker."
+            "Docker API недоступен. Проверьте docker-api-proxy и его подключение к Docker."
         ) from exc
 
 
