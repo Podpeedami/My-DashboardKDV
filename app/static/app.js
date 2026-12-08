@@ -15,6 +15,9 @@ let dockerRefreshTimer = null;
 let dockerLoading = false;
 let serverRefreshTimer = null;
 let serverMetricsHistory = [];
+let servicesRefreshTimer = null;
+let servicesLoading = false;
+let serviceStatuses = [];
 
 
 
@@ -1810,24 +1813,106 @@ function escapeAttr(v){return escapeHtml(v)}
 
 // DOCKER MONITOR — read-only container overview.
 function switchAppView(view){
-  const next = ['docker','server'].includes(view) ? view : 'dashboard';
+  const next = ['docker','server','services'].includes(view) ? view : 'dashboard';
   activeAppView = next;
   document.getElementById('dashboardPage')?.classList.toggle('hidden', next !== 'dashboard');
   document.getElementById('dockerPage')?.classList.toggle('hidden', next !== 'docker');
   document.getElementById('serverPage')?.classList.toggle('hidden', next !== 'server');
-  for(const name of ['Dashboard','Docker','Server']){
+  document.getElementById('servicesPage')?.classList.toggle('hidden', next !== 'services');
+  for(const name of ['Dashboard','Docker','Server','Services']){
     const key=name.toLowerCase();
     document.getElementById('nav'+name)?.classList.toggle('active', next===key);
     document.getElementById('nav'+name)?.setAttribute('aria-current',next===key?'page':'false');
   }
   if(dockerRefreshTimer){clearInterval(dockerRefreshTimer);dockerRefreshTimer=null;}
   if(serverRefreshTimer){clearInterval(serverRefreshTimer);serverRefreshTimer=null;}
+  if(servicesRefreshTimer){clearInterval(servicesRefreshTimer);servicesRefreshTimer=null;}
   if(next==='docker'){
     loadDockerContainers();
     dockerRefreshTimer=setInterval(()=>loadDockerContainers(true),15000);
   }else if(next==='server'){
     loadServerMetrics();
     serverRefreshTimer=setInterval(()=>loadServerMetrics(true),5000);
+  }else if(next==='services'){
+    loadServiceStatuses();
+    servicesRefreshTimer=setInterval(()=>loadServiceStatuses(true),30000);
+  }
+}
+
+
+const serviceStateLabels={online:'Доступен',degraded:'Ошибка сервера',offline:'Недоступен',disabled:'Проверка отключена',disabled_global:'Проверки отключены',unsupported:'Не поддерживается'};
+function formatServiceCheckedAt(value){
+  if(!value)return 'Ещё не проверялся';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?'Время неизвестно':date.toLocaleString('ru-RU');
+}
+function renderServiceStatuses(){
+  const overview=document.getElementById('servicesOverview');
+  const list=document.getElementById('servicesList');
+  if(!overview||!list)return;
+  const counts={
+    total:serviceStatuses.length,
+    online:serviceStatuses.filter(x=>x.state==='online').length,
+    problems:serviceStatuses.filter(x=>['offline','degraded'].includes(x.state)).length,
+    disabled:serviceStatuses.filter(x=>['disabled','disabled_global','unsupported'].includes(x.state)).length
+  };
+  overview.innerHTML=[
+    ['Всего приложений',counts.total,''],
+    ['Доступны',counts.online,'running'],
+    ['Проблемы',counts.problems,'stopped'],
+    ['Отключены',counts.disabled,'restarting']
+  ].map(([label,value,state])=>'<article class="docker-stat '+state+'"><span>'+label+'</span><strong>'+value+'</strong></article>').join('');
+  const query=(document.getElementById('servicesSearch')?.value||'').trim().toLowerCase();
+  const filter=document.getElementById('servicesStateFilter')?.value||'all';
+  const visible=serviceStatuses.filter(item=>{
+    const app=apps.find(x=>Number(x.id)===Number(item.id));
+    const text=[app?.name,app?.url,app?.description].join(' ').toLowerCase();
+    const matchesText=!query||text.includes(query);
+    const matchesState=filter==='all'||item.state===filter||(filter==='disabled'&&['disabled_global','unsupported'].includes(item.state));
+    return matchesText&&matchesState;
+  });
+  if(!visible.length){
+    list.innerHTML='<div class="docker-empty">Нет приложений, соответствующих фильтру</div>';
+    return;
+  }
+  list.innerHTML=visible.map(item=>{
+    const app=apps.find(x=>Number(x.id)===Number(item.id))||{};
+    const state=item.state||'offline';
+    const label=serviceStateLabels[state]||'Неизвестно';
+    const icon=app.icon||'🌐';
+    const name=app.name||('Приложение #'+item.id);
+    const url=app.url||'';
+    const latency=item.latency_ms==null?'—':Number(item.latency_ms)+' мс';
+    const code=item.code==null?'—':String(item.code);
+    const details=item.message||label;
+    return '<article class="service-card">'+
+      '<div class="service-card-main"><div class="service-card-identity"><span class="service-card-icon">'+escapeHtml(icon)+'</span><div><strong>'+escapeHtml(name)+'</strong><a href="'+escapeAttr(url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(url||'Адрес не указан')+'</a></div></div>'+
+      '<span class="service-state '+escapeAttr(state)+'"><i></i>'+escapeHtml(label)+'</span></div>'+
+      '<div class="service-card-meta"><span>Отклик: <b>'+latency+'</b></span><span>HTTP: <b>'+code+'</b></span><span>Проверено: <b>'+escapeHtml(formatServiceCheckedAt(item.checked_at))+'</b></span></div>'+
+      '<div class="service-card-message">'+escapeHtml(details)+'</div></article>';
+  }).join('');
+}
+async function loadServiceStatuses(silent=false){
+  if(servicesLoading)return;
+  servicesLoading=true;
+  const button=document.getElementById('servicesRefreshButton');
+  if(button)button.disabled=true;
+  try{
+    const response=await fetch('/api/apps/status',{cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||'Не удалось проверить приложения');
+    serviceStatuses=Array.isArray(data)?data:[];
+    renderServiceStatuses();
+    const updated=document.getElementById('servicesUpdatedAt');
+    if(updated)updated.textContent='Проверено: '+new Date().toLocaleTimeString('ru-RU');
+    const message=document.getElementById('servicesMessage');
+    if(message)message.textContent='';
+  }catch(error){
+    const message=document.getElementById('servicesMessage');
+    if(message)message.innerHTML='<div class="docker-empty error"><strong>Не удалось получить статусы</strong><span>'+escapeHtml(error.message)+'</span></div>';
+  }finally{
+    servicesLoading=false;
+    if(button)button.disabled=false;
   }
 }
 
@@ -2083,6 +2168,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('navDashboard')?.addEventListener('click',()=>switchAppView('dashboard'));
   document.getElementById('navDocker')?.addEventListener('click',()=>switchAppView('docker'));
   document.getElementById('navServer')?.addEventListener('click',()=>switchAppView('server'));
+  document.getElementById('navServices')?.addEventListener('click',()=>switchAppView('services'));
+  document.getElementById('servicesRefreshButton')?.addEventListener('click',()=>loadServiceStatuses());
+  document.getElementById('servicesSearch')?.addEventListener('input',renderServiceStatuses);
+  document.getElementById('servicesStateFilter')?.addEventListener('change',renderServiceStatuses);
   document.getElementById('serverRefreshButton')?.addEventListener('click',()=>loadServerMetrics());
   document.getElementById('dockerRefreshButton')?.addEventListener('click',()=>loadDockerContainers());
   document.getElementById('dockerContainerList')?.addEventListener('click',event=>{
