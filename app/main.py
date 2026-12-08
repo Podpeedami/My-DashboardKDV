@@ -989,6 +989,7 @@ async def docker_container_action(container_id: str, action: str):
 # Docker Compose Manager: explicit allowlist of host Compose files.
 COMPOSE_FILE = Path("/compose/docker-compose.yml")
 COMPOSE_BACKUPS_DIR = Path("/compose/backups")
+COMPOSE_MANAGED_DIR = Path("/opt/compose-projects")
 COMPOSE_BINARY = Path("/host/usr/libexec/docker/cli-plugins/docker-compose")
 COMPOSE_MAX_BYTES = 256 * 1024
 COMPOSE_BACKUP_RETENTION = 20
@@ -1026,11 +1027,36 @@ class ComposeAction(BaseModel):
     project_id: str = Field(default="opt", pattern=r"^[a-z0-9][a-z0-9_-]{0,62}$")
 
 
+class ComposeCreateProject(BaseModel):
+    project_id: str = Field(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9_-]{0,62}$")
+
+
 def _compose_project(project_id: str) -> dict:
     project = COMPOSE_PROJECTS.get(project_id)
-    if not project:
-        raise HTTPException(404, "Compose-проект не найден или не входит в разрешённый список")
-    return project
+    if project:
+        return project
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project_id):
+        raise HTTPException(404, "Compose-проект не найден")
+    managed_root = COMPOSE_MANAGED_DIR
+    project_dir = managed_root / project_id
+    try:
+        root_resolved = managed_root.resolve(strict=True)
+        dir_resolved = project_dir.resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(404, "Compose-проект не найден") from exc
+    if dir_resolved.parent != root_resolved or not dir_resolved.is_dir():
+        raise HTTPException(404, "Compose-проект не найден")
+    compose_file = dir_resolved / "compose.yaml"
+    if not compose_file.is_file():
+        raise HTTPException(404, "Compose-файл проекта не найден")
+    return {
+        "name": project_id,
+        "host_file": f"/opt/compose-projects/{project_id}/compose.yaml",
+        "file": compose_file,
+        "project_dir": dir_resolved,
+        "backup_dir": COMPOSE_BACKUPS_DIR / project_id,
+        "managed": True,
+    }
 
 
 def _compose_paths_ready(project: dict) -> None:
@@ -1139,22 +1165,57 @@ async def compose_projects():
         entry["running"] += int(container.get("state") == "running")
         if container.get("compose_service"):
             entry["services"].add(str(container["compose_service"]))
+    known = dict(COMPOSE_PROJECTS)
+    if COMPOSE_MANAGED_DIR.is_dir():
+        for directory in COMPOSE_MANAGED_DIR.iterdir():
+            if directory.is_dir() and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", directory.name):
+                try:
+                    known[directory.name] = _compose_project(directory.name)
+                except HTTPException:
+                    continue
     result = []
-    for project_id, project in COMPOSE_PROJECTS.items():
-        found = discovered.get(project_id)
-        if not found:
+    for project_id, project in known.items():
+        found = discovered.get(project_id, {"containers": 0, "running": 0, "services": set()})
+        if not found["containers"] and not project.get("managed"):
             continue
         file_ok = project["file"].is_file() and os.access(project["file"], os.R_OK | os.W_OK)
         result.append({
             "id": project_id,
-            "name": project["name"],
+            "name": project.get("name", project_id),
             "file": project["host_file"],
             "containers": found["containers"],
             "running": found["running"],
             "services": sorted(found["services"]),
             "editable": file_ok,
+            "managed": bool(project.get("managed")),
         })
     return {"projects": result}
+
+
+@app.post("/api/compose/projects")
+def compose_create_project(payload: ComposeCreateProject):
+    project_id = payload.project_id
+    if project_id in COMPOSE_PROJECTS:
+        raise HTTPException(409, "Проект с таким именем уже зарезервирован")
+    if not COMPOSE_MANAGED_DIR.is_dir() or not os.access(COMPOSE_MANAGED_DIR, os.W_OK):
+        raise HTTPException(503, "Каталог /opt/compose-projects не подключён для записи")
+    project_dir = COMPOSE_MANAGED_DIR / project_id
+    try:
+        project_dir.mkdir(mode=0o750)
+    except FileExistsError as exc:
+        raise HTTPException(409, "Проект с таким именем уже существует") from exc
+    except OSError as exc:
+        raise HTTPException(500, f"Не удалось создать каталог проекта: {exc}") from exc
+    compose_file = project_dir / "compose.yaml"
+    initial_content = "services: {}\\n"
+    try:
+        project = _compose_project(project_id)
+        _compose_validate_text(project, initial_content)
+        compose_file.write_text(initial_content, encoding="utf-8")
+    except Exception:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise
+    return {"ok": True, "project_id": project_id, "file": f"/opt/compose-projects/{project_id}/compose.yaml", "message": "Проект создан. Добавьте сервисы, проверьте YAML и сохраните файл."}
 
 
 @app.get("/api/compose/config")
