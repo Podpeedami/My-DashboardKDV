@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png">
   <link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
   <title>My DashboardKDV</title>
-  <link rel="stylesheet" href="/static/style.css?v=76">
+  <link rel="stylesheet" href="/static/style.css?v=77">
 </head>
 <body>
 <div class="background"><div id="backgroundImage" class="background-image"></div></div>
@@ -127,6 +127,15 @@
     </header>
     <div id="serverMessage" class="docker-message" aria-live="polite"></div>
     <section id="serverOverview" class="server-overview" aria-live="polite"></section>
+    <div class="server-history-toolbar">
+      <strong>История показателей</strong>
+      <div class="server-period-switch" role="group" aria-label="Период истории метрик">
+        <button type="button" class="active" data-server-period="1h" aria-pressed="true" onclick="setServerHistoryPeriod('1h')">1 час</button>
+        <button type="button" data-server-period="24h" aria-pressed="false" onclick="setServerHistoryPeriod('24h')">24 часа</button>
+        <button type="button" data-server-period="7d" aria-pressed="false" onclick="setServerHistoryPeriod('7d')">7 дней</button>
+      </div>
+      <span id="serverHistoryStatus" class="server-history-status">Загрузка истории…</span>
+    </div>
     <section class="server-panels">
       <article class="server-panel">
         <div class="server-panel-heading"><strong>Нагрузка CPU</strong><span id="serverCpuValue">—</span></div>
@@ -637,7 +646,7 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=75"></script>
+<script src="/static/app.js?v=76"></script>
 
 </body>
 </html>

@@ -4,6 +4,7 @@ import hashlib
 import json
 import html
 import ipaddress
+import logging
 import mimetypes
 import os
 import re
@@ -40,6 +41,11 @@ from app.host_metrics import get_host_metrics
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR.parent / "data"
 DB_PATH = DATA_DIR / "dashboard.db"
+SERVER_HISTORY_INTERVAL_SECONDS = 60
+SERVER_HISTORY_RETENTION_SECONDS = 30 * 24 * 60 * 60
+_SERVER_HISTORY_STOP = threading.Event()
+_SERVER_HISTORY_THREAD = None
+logger = logging.getLogger(__name__)
 ICONS_DIR = DATA_DIR / "icons"
 BACKGROUNDS_DIR = DATA_DIR / "backgrounds"
 TILE_BACKGROUNDS_DIR = DATA_DIR / "tile-backgrounds"
@@ -198,7 +204,7 @@ ALLOWED_ICON_MIME = {
     "image/vnd.microsoft.icon": ".ico",
 }
 
-app = FastAPI(title="My DashboardKDV", version="2.24.1")
+app = FastAPI(title="My DashboardKDV", version="2.25.0")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/icons", StaticFiles(directory=ICONS_DIR), name="icons")
 app.mount("/backgrounds", StaticFiles(directory=BACKGROUNDS_DIR), name="backgrounds")
@@ -485,7 +491,7 @@ class EmbyConfig(BaseModel):
 
 
 def db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -493,6 +499,23 @@ def db():
 
 def init_db():
     with db() as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS server_metrics_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sampled_at INTEGER NOT NULL,
+            cpu_percent REAL NOT NULL,
+            memory_used_percent REAL NOT NULL,
+            memory_used_bytes INTEGER NOT NULL,
+            memory_total_bytes INTEGER NOT NULL,
+            swap_used_percent REAL NOT NULL,
+            rx_bytes_per_second REAL NOT NULL,
+            tx_bytes_per_second REAL NOT NULL
+            )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_server_metrics_history_sampled_at "
+            "ON server_metrics_history(sampled_at)"
+        )
         conn.execute("DROP TABLE IF EXISTS servers")
         conn.execute(
             """CREATE TABLE IF NOT EXISTS categories (
@@ -661,9 +684,64 @@ def init_db():
             )
 
 
+def _record_server_metrics_sample():
+    metrics = get_host_metrics()
+    memory = metrics.get("memory") or {}
+    swap = metrics.get("swap") or {}
+    network = metrics.get("network") or {}
+    sampled_at = int(time.time())
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO server_metrics_history
+            (sampled_at,cpu_percent,memory_used_percent,memory_used_bytes,memory_total_bytes,
+             swap_used_percent,rx_bytes_per_second,tx_bytes_per_second)
+            VALUES (?,?,?,?,?,?,?,?)""",
+            (
+                sampled_at,
+                float(metrics.get("cpu_percent") or 0),
+                float(memory.get("used_percent") or 0),
+                int(memory.get("used_bytes") or 0),
+                int(memory.get("total_bytes") or 0),
+                float(swap.get("used_percent") or 0),
+                float(network.get("rx_bytes_per_second") or 0),
+                float(network.get("tx_bytes_per_second") or 0),
+            ),
+        )
+        conn.execute(
+            "DELETE FROM server_metrics_history WHERE sampled_at < ?",
+            (sampled_at - SERVER_HISTORY_RETENTION_SECONDS,),
+        )
+
+
+def _server_metrics_collector():
+    while not _SERVER_HISTORY_STOP.is_set():
+        try:
+            _record_server_metrics_sample()
+        except Exception:
+            logger.exception("Could not persist server metrics history sample")
+        if _SERVER_HISTORY_STOP.wait(SERVER_HISTORY_INTERVAL_SECONDS):
+            break
+
+
 @app.on_event("startup")
 def startup():
+    global _SERVER_HISTORY_THREAD
     init_db()
+    _SERVER_HISTORY_STOP.clear()
+    if _SERVER_HISTORY_THREAD is None or not _SERVER_HISTORY_THREAD.is_alive():
+        _SERVER_HISTORY_THREAD = threading.Thread(
+            target=_server_metrics_collector,
+            name="server-metrics-history",
+            daemon=True,
+        )
+        _SERVER_HISTORY_THREAD.start()
+
+
+@app.on_event("shutdown")
+def shutdown():
+    _SERVER_HISTORY_STOP.set()
+    if _SERVER_HISTORY_THREAD is not None:
+        _SERVER_HISTORY_THREAD.join(timeout=2)
 
 
 @app.get("/")
@@ -913,6 +991,28 @@ async def server_metrics():
         return await asyncio.to_thread(get_host_metrics)
     except (OSError, ValueError, IndexError) as exc:
         raise HTTPException(503, "Не удалось прочитать системные метрики хоста. Проверьте mounts /host/proc и /host/sys.") from exc
+
+
+@app.get("/api/server/history")
+def server_metrics_history(period: Literal["1h", "24h", "7d"] = "1h"):
+    """Return persisted CPU, memory and network samples for a supported time range."""
+    period_seconds = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}[period]
+    cutoff = int(time.time()) - period_seconds
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT sampled_at,cpu_percent,memory_used_percent,memory_used_bytes,
+                      memory_total_bytes,swap_used_percent,rx_bytes_per_second,tx_bytes_per_second
+               FROM server_metrics_history
+               WHERE sampled_at >= ?
+               ORDER BY sampled_at""",
+            (cutoff,),
+        ).fetchall()
+    return {
+        "period": period,
+        "sample_interval_seconds": SERVER_HISTORY_INTERVAL_SECONDS,
+        "retention_days": 30,
+        "points": [dict(row) for row in rows],
+    }
 
 
 @app.get("/api/apps")

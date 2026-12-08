@@ -1,9 +1,9 @@
-const CACHE_NAME = 'mdkdv-pwa-v2.22.0-server-monitor';
+const CACHE_NAME = 'mdkdv-pwa-v2.25.0-server-history';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
-  '/static/style.css?v=73',
-  '/static/app.js?v=74',
+  '/static/style.css?v=77',
+  '/static/app.js?v=76',
   '/static/assets/default-background.png',
   '/static/pwa/icon-192.png',
   '/static/pwa/icon-512.png'
