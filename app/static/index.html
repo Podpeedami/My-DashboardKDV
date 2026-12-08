@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png">
   <link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
   <title>My DashboardKDV</title>
-  <link rel="stylesheet" href="/static/style.css?v=69">
+  <link rel="stylesheet" href="/static/style.css?v=70">
 </head>
 <body>
 <div class="background"><div id="backgroundImage" class="background-image"></div></div>
@@ -31,6 +31,11 @@
         <span class="sidebar-nav-icon">🐳</span><span>Docker Monitor</span>
       </button>
     </nav>
+    <section class="sidebar-clock" aria-label="Текущее время и дата">
+      <time id="dashboardClockTime" class="dashboard-clock-time">--:--:--</time>
+      <div id="dashboardClockDate" class="dashboard-clock-date">Загрузка даты…</div>
+      <div class="dashboard-clock-zone">Автоматический часовой пояс</div>
+    </section>
     <div class="sidebar-footer"><span class="sidebar-footer-dot"></span> My DashboardKDV</div>
   </aside>
 
@@ -40,11 +45,6 @@
     <div>
       <div class="brand">My DashboardKDV</div>
       <h1>Все приложения в одном месте</h1>
-    </div>
-    <div class="dashboard-clock" aria-label="Текущее время и дата">
-      <time id="dashboardClockTime" class="dashboard-clock-time">--:--:--</time>
-      <div id="dashboardClockDate" class="dashboard-clock-date">Загрузка даты…</div>
-      <div class="dashboard-clock-zone">Автоматический часовой пояс</div>
     </div>
     <div class="header-actions"><button id="settingsButton" type="button">⚙ Настройки</button></div>
   </header>
@@ -593,7 +593,7 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=70"></script>
+<script src="/static/app.js?v=71"></script>
 
 </body>
 </html>
