@@ -2061,11 +2061,11 @@ async function applyCompose(){
   const content=document.getElementById('composeEditor')?.value||'';
   if(content!==composeOriginalContent){composeSetMessage('Сначала сохраните изменения.',true);return;}
   if(composeValidatedContent!==content){composeSetMessage('Сначала выполните проверку YAML.',true);return;}
-  if(!confirm('Применить /opt/docker-compose.yml командой docker compose up -d?\\n\\nКонтейнеры могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
+  if(!confirm('Применить /opt/docker-compose.yml командой docker compose up -d?\n\nКонтейнеры могут быть пересозданы. Резервная копия будет создана автоматически.'))return;
   composeSetBusy(true);composeSetMessage('Выполняется docker compose up -d…');
   try{
     const data=await composeApi('/api/compose/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_sha256:composeServerHash})});
-    composeSetMessage((data.message||'Конфигурация применена.')+(data.output?'\\n'+data.output:''));
+    composeSetMessage((data.message||'Конфигурация применена.')+(data.output?'\n'+data.output:''));
     await loadComposeBackups();
   }catch(error){composeSetMessage(error.message,true);}
   finally{composeSetBusy(false);}
