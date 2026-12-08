@@ -1047,8 +1047,8 @@ def _compose_project(project_id: str) -> dict:
     if dir_resolved.parent != root_resolved or not dir_resolved.is_dir():
         raise HTTPException(404, "Compose-проект не найден")
     compose_file = dir_resolved / "compose.yaml"
-    if not compose_file.is_file():
-        raise HTTPException(404, "Compose-файл проекта не найден")
+    if compose_file.is_symlink() or not compose_file.is_file() or compose_file.resolve().parent != dir_resolved:
+        raise HTTPException(404, "Compose-файл проекта не найден или выходит за пределы каталога")
     return {
         "name": project_id,
         "host_file": f"/opt/compose-projects/{project_id}/compose.yaml",
@@ -1154,10 +1154,12 @@ async def compose_projects():
     discovered = {}
     for container in data.get("containers", []):
         project_id = str(container.get("compose_project") or "")
-        if project_id not in COMPOSE_PROJECTS:
+        try:
+            detected_project = _compose_project(project_id)
+        except HTTPException:
             continue
         config_files = [item.strip() for item in str(container.get("compose_config_files") or "").split(",") if item.strip()]
-        expected = COMPOSE_PROJECTS[project_id]["host_file"]
+        expected = detected_project["host_file"]
         if config_files and expected not in config_files:
             continue
         entry = discovered.setdefault(project_id, {"containers": 0, "running": 0, "services": set()})
@@ -1207,9 +1209,16 @@ def compose_create_project(payload: ComposeCreateProject):
     except OSError as exc:
         raise HTTPException(500, f"Не удалось создать каталог проекта: {exc}") from exc
     compose_file = project_dir / "compose.yaml"
-    initial_content = "services: {}\\n"
+    initial_content = "services: {}\n"
+    project = {
+        "name": project_id,
+        "host_file": f"/opt/compose-projects/{project_id}/compose.yaml",
+        "file": compose_file,
+        "project_dir": project_dir,
+        "backup_dir": COMPOSE_BACKUPS_DIR / project_id,
+        "managed": True,
+    }
     try:
-        project = _compose_project(project_id)
         _compose_validate_text(project, initial_content)
         compose_file.write_text(initial_content, encoding="utf-8")
     except Exception:
