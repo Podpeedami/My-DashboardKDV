@@ -14,4 +14,5 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
+      - /opt/compose-projects:/opt/compose-projects:rw
     restart: unless-stopped
