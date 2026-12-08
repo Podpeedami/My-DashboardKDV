@@ -244,6 +244,8 @@ services:
     expose:
       - "2375"
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
@@ -296,34 +298,104 @@ docker compose up -d
 
 ---
 
-# Быстрая установка
+# Установка на новый сервер
 
-## Требования
+Для обычной установки на чистый Debian/Ubuntu сервер клонировать Git-репозиторий не обязательно: сервер получает готовые Docker-образы из GitHub Container Registry (GHCR). GitHub Actions собирает и публикует образы после слияния изменений в `main`.
 
-- Docker
-- Docker Compose
+## 1. Установить Docker Engine и Compose
 
-Проверка:
+Выполните от пользователя с правами `root`:
 
 ```bash
+apt update
+apt install -y ca-certificates curl
+curl -fsSL https://get.docker.com | sh
+systemctl enable --now docker
 docker --version
 docker compose version
 ```
 
-## Установка из GitHub
+## 2. Авторизация в GHCR (только если образы приватные)
+
+Для публичных образов этот шаг не нужен. Если GitHub требует авторизацию, создайте Personal Access Token с правом чтения пакетов (`read:packages`) и выполните:
+
+```bash
+docker login ghcr.io -u Podpeedami
+```
+
+Введите токен в приглашении Password. Не записывайте токен в Compose-файл и не публикуйте его.
+
+## 3. Создать каталог данных и Compose-файл
+
+Пример ниже публикует Dashboard на порту `8080`. При необходимости замените внешний порт в записи `8080:8000` на свободный порт сервера.
+
+```bash
+mkdir -p /opt/data
+
+cat > /opt/docker-compose.yml <<'EOF'
+services:
+  dashboard:
+    image: ghcr.io/podpeedami/my-dashboardkdv:latest
+    container_name: my-dashboardkdv
+    environment:
+      DOCKER_API_URL: http://docker-api-proxy:2375
+    depends_on:
+      - docker-api-proxy
+    ports:
+      - "8080:8000"
+    volumes:
+      - /opt/data:/app/data
+    restart: unless-stopped
+
+  docker-api-proxy:
+    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
+    container_name: my-dashboardkdv-docker-proxy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    expose:
+      - "2375"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+EOF
+```
+
+## 4. Загрузить образы и запустить
+
+```bash
+docker compose -f /opt/docker-compose.yml config -q
+docker compose -f /opt/docker-compose.yml pull
+docker compose -f /opt/docker-compose.yml up -d
+```
+
+## 5. Проверить работу
+
+```bash
+docker ps --filter name=my-dashboardkdv
+curl -sS -o /dev/null -w 'HTTP %{http_code}\\n' http://127.0.0.1:8080/
+```
+
+Ожидаемый HTTP-статус: `200`. Откройте в браузере `http://IP-АДРЕС-СЕРВЕРА:8080`. Если на сервере включён firewall, разрешите входящий TCP-порт `8080` только из нужных сетей.
+
+Docker socket подключён только к отдельному read-only API proxy; порт proxy `2375` не публикуется на хост. Не открывайте порт proxy в firewall.
+
+## Важно о данных
+
+Все постоянные данные этого экземпляра хранятся в `/opt/data`. При переносе на новый сервер скопируйте эту папку из старой установки, если нужно перенести настройки, приложения и базу данных. Не удаляйте её при обновлении.
+
+Если вы хотите разрабатывать проект или менять исходный код, клонируйте репозиторий отдельно:
 
 ```bash
 git clone https://github.com/Podpeedami/My-DashboardKDV.git
 cd My-DashboardKDV
-docker compose pull
-docker compose up -d
 ```
 
-Открыть:
-
-```text
-http://localhost:8080
-```
+Для обычного запуска и обновления production-сервера исходный код на сервере не требуется.
 
 ---
 
@@ -490,21 +562,23 @@ API-ключ Emby не следует публиковать в GitHub или п
 
 # Обновление
 
-Для обновления до последней версии:
+После того как изменения слиты в ветку `main` и GitHub Actions успешно собрал и опубликовал образы в GHCR, на сервере выполните из каталога с Compose-файлом:
 
 ```bash
 docker compose pull
-docker compose down
 docker compose up -d
 ```
 
-Каталог `data/` при этом сохраняется.
+Для установки с конфигурацией в `/opt/docker-compose.yml`:
 
-После обновления можно выполнить жёсткое обновление страницы браузера:
-
-```text
-Ctrl + F5
+```bash
+docker compose -f /opt/docker-compose.yml pull
+docker compose -f /opt/docker-compose.yml up -d
 ```
+
+Команда `up -d` пересоздаст контейнеры с новыми образами при необходимости. Останавливать весь стек через `docker compose down` для обычного обновления не требуется. Каталог с данными (например, `./data` или `/opt/data`) сохраняется и не должен удаляться.
+
+После обновления при необходимости выполните жёсткое обновление страницы браузера: `Ctrl + F5`.
 
 ---
 
