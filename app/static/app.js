@@ -1886,7 +1886,7 @@ function renderServiceStatuses(){
     const code=item.code==null?'—':String(item.code);
     const details=item.message||label;
     return '<article class="service-card">'+
-      '<div class="service-card-main"><div class="service-card-identity"><span class="service-card-icon">'+escapeHtml(icon)+'</span><div><strong>'+escapeHtml(name)+'</strong><a href="'+escapeAttr(url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(url||'Адрес не указан')+'</a></div></div>'+
+      '<div class="service-card-main"><div class="service-card-identity"><span class="service-card-icon">'+escapeHtml(icon)+'</span><div><strong>'+escapeHtml(name)+'</strong><span>'+escapeHtml(url||'Адрес не указан')+'</span></div></div>'+
       '<span class="service-state '+escapeAttr(state)+'"><i></i>'+escapeHtml(label)+'</span></div>'+
       '<div class="service-card-meta"><span>Отклик: <b>'+latency+'</b></span><span>HTTP: <b>'+code+'</b></span><span>Проверено: <b>'+escapeHtml(formatServiceCheckedAt(item.checked_at))+'</b></span></div>'+
       '<div class="service-card-message">'+escapeHtml(details)+'</div></article>';
