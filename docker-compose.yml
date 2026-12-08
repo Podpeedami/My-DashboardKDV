@@ -5,25 +5,29 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      DOCKER_API_URL: http://docker-socket-proxy:2375
+      DOCKER_API_URL: http://docker-api-proxy:2375
     depends_on:
-      - docker-socket-proxy
+      - docker-api-proxy
     ports:
       - "8080:8000"
     volumes:
       - ./data:/app/data
     restart: unless-stopped
 
-  docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+  docker-api-proxy:
+    build:
+      context: ./docker-api-proxy
+    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
     container_name: my-dashboardkdv-docker-proxy
-    environment:
-      CONTAINERS: 1
-      INFO: 1
-      VERSION: 1
-      POST: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     expose:
       - "2375"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped

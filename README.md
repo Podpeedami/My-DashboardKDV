@@ -18,9 +18,9 @@
 
 В боковом меню доступна отдельная страница Docker Monitor. Она показывает список контейнеров, состояние, время работы, число перезапусков, образы, опубликованные порты и метки Docker Compose. Данные автоматически обновляются каждые 15 секунд, пока открыта страница мониторинга.
 
-Dashboard использует только read-only Docker socket proxy. Сам Docker socket не подключается к контейнеру Dashboard напрямую; proxy не публикует порт на хост и запрещает POST-запросы. Мониторинг не предоставляет кнопок запуска, остановки, удаления или перезапуска контейнеров.
+Dashboard использует отдельный минимальный Docker API proxy. Docker socket подключён только к proxy, а не к контейнеру Dashboard. Proxy разрешает только GET-запросы списка контейнеров, безопасной сводки одного контейнера и версии Docker; конфигурация контейнеров, переменные окружения, логи, архивы файлов и операции управления не передаются. Порт proxy не публикуется на хост.
 
-Для Docker Compose добавлены сервис `docker-socket-proxy` и переменная `DOCKER_API_URL`. Если proxy не настроен, остальные функции Dashboard продолжают работать, а страница Docker показывает инструкцию по настройке.
+Docker Compose автоматически собирает отдельный образ `my-dashboardkdv-docker-proxy`. Если proxy не запущен, остальные функции Dashboard продолжают работать, а страница Docker показывает ошибку подключения.
 
 ## Массовое управление приложениями (2.17.0)
 
@@ -226,10 +226,28 @@ services:
   dashboard:
     image: ghcr.io/podpeedami/my-dashboardkdv:latest
     container_name: my-dashboardkdv
+    environment:
+      DOCKER_API_URL: http://docker-api-proxy:2375
+    depends_on:
+      - docker-api-proxy
     ports:
       - "8080:8000"
     volumes:
       - ./data:/app/data
+    restart: unless-stopped
+
+  docker-api-proxy:
+    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
+    container_name: my-dashboardkdv-docker-proxy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    expose:
+      - "2375"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 ```
 
@@ -596,6 +614,9 @@ My-DashboardKDV/
 │       ├── docker-image.yml
 │       └── release.yml
 ├── Dockerfile
+├── docker-api-proxy/
+│   ├── Dockerfile
+│   └── proxy.py
 ├── docker-compose.yml
 ├── docker-compose.build.yml
 ├── requirements.txt
