@@ -2047,7 +2047,6 @@ async function loadComposeProjects(){
       select.disabled=composeProjects.length===0;
     }
     updateComposeProjectActions();
-    }
     const createButton=document.getElementById('composeCreateProjectButton');
     if(createButton)createButton.disabled=!data.creation_enabled;
     if(!composeProjects.length)throw new Error('Не найдены запущенные Compose-проекты с разрешёнными файлами.');
