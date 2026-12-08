@@ -4,7 +4,7 @@
 
 ## Версия
 
-**My DashboardKDV 2.17.0**
+**My DashboardKDV 2.18.0**
 
 В 2.7.x–2.8.x были добавлены настройка масштаба фона плитки и полное сохранение данных панели: данные приложений и категорий, порядок, избранное, режимы открытия, размеры и оформление плиток, фон панели, локальные иконки, фоновые изображения плиток и выбранная тема. Локальные изображения включаются в экспорт настроек, поэтому их можно переносить вместе с конфигурацией. Встроенные приложения и авторизация mStream продолжают работать через same-origin reverse proxy.
 
@@ -13,6 +13,14 @@
 ## Каталог шаблонов сервисов
 
 В окне добавления шаблона доступен расширенный каталог: торрент-клиенты qBittorrent, Transmission, Deluge и ruTorrent; загрузчики SABnzbd и NZBGet; медиасерверы и инструменты медиатеки; файловые сервисы, Docker-панели, сетевые инструменты и мониторинг. Шаблон подставляет имя, описание, иконку и типовой порт — перед сохранением проверьте IP-адрес, порт, протокол и путь под вашу установку. Порты в шаблонах являются типовыми и могут отличаться от настроек Docker/прокси.
+
+## Docker Monitor (2.18.0)
+
+В боковом меню доступна отдельная страница Docker Monitor. Она показывает список контейнеров, состояние, время работы, число перезапусков, образы, опубликованные порты и метки Docker Compose. Данные автоматически обновляются каждые 15 секунд, пока открыта страница мониторинга.
+
+Dashboard использует отдельный минимальный Docker API proxy. Docker socket подключён только к proxy, а не к контейнеру Dashboard. Proxy разрешает только GET-запросы списка контейнеров, безопасной сводки одного контейнера и версии Docker; конфигурация контейнеров, переменные окружения, логи, архивы файлов и операции управления не передаются. Порт proxy не публикуется на хост.
+
+Docker Compose загружает отдельный образ `my-dashboardkdv-docker-proxy` из GHCR. Если proxy не запущен, остальные функции Dashboard продолжают работать, а страница Docker показывает ошибку подключения.
 
 ## Массовое управление приложениями (2.17.0)
 
@@ -218,10 +226,28 @@ services:
   dashboard:
     image: ghcr.io/podpeedami/my-dashboardkdv:latest
     container_name: my-dashboardkdv
+    environment:
+      DOCKER_API_URL: http://docker-api-proxy:2375
+    depends_on:
+      - docker-api-proxy
     ports:
       - "8080:8000"
     volumes:
       - ./data:/app/data
+    restart: unless-stopped
+
+  docker-api-proxy:
+    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
+    container_name: my-dashboardkdv-docker-proxy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    expose:
+      - "2375"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 ```
 
@@ -588,6 +614,9 @@ My-DashboardKDV/
 │       ├── docker-image.yml
 │       └── release.yml
 ├── Dockerfile
+├── docker-api-proxy/
+│   ├── Dockerfile
+│   └── proxy.py
 ├── docker-compose.yml
 ├── docker-compose.build.yml
 ├── requirements.txt
@@ -614,7 +643,7 @@ My-DashboardKDV/
 
 **GitHub:** https://github.com/Podpeedami/My-DashboardKDV  
 **Docker:** `ghcr.io/podpeedami/my-dashboardkdv:latest`  
-**Версия:** `2.9.1`
+**Версия:** `2.18.0`
 
 
 ## Группы внутри категории

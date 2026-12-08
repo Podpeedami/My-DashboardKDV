@@ -42,6 +42,7 @@ BACKGROUNDS_DIR = DATA_DIR / "backgrounds"
 TILE_BACKGROUNDS_DIR = DATA_DIR / "tile-backgrounds"
 BACKUPS_DIR = DATA_DIR / "backups"
 STATIC_DIR = BASE_DIR / "static"
+DOCKER_API_URL = os.getenv("DOCKER_API_URL", "").strip().rstrip("/")
 
 # Embedded-app reverse proxy sessions. The iframe is served from the same
 # Dashboard origin so apps that rely on first-party cookies (notably mStream)
@@ -195,7 +196,7 @@ ALLOWED_ICON_MIME = {
     "image/vnd.microsoft.icon": ".ico",
 }
 
-app = FastAPI(title="My DashboardKDV", version="2.14.0")
+app = FastAPI(title="My DashboardKDV", version="2.18.0")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/icons", StaticFiles(directory=ICONS_DIR), name="icons")
 app.mount("/backgrounds", StaticFiles(directory=BACKGROUNDS_DIR), name="backgrounds")
@@ -875,6 +876,94 @@ async def discover_local_services(network: str = ""):
         "ports_scanned": len(LOCAL_SERVICE_CANDIDATES),
         "duration_ms": round((time.perf_counter() - started) * 1000),
     }
+
+
+@app.get("/api/docker/containers")
+async def docker_containers():
+    """Return a safe, read-only summary of Docker containers via a socket proxy."""
+    if not DOCKER_API_URL:
+        return {
+            "configured": False,
+            "online": False,
+            "error": "Docker Monitor не настроен. Укажите DOCKER_API_URL и подключите изолированный read-only Docker API proxy.",
+            "containers": [],
+        }
+
+    timeout = httpx.Timeout(6.0, connect=2.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.get(f"{DOCKER_API_URL}/containers/json", params={"all": "1"})
+            response.raise_for_status()
+            raw_containers = response.json()
+            if not isinstance(raw_containers, list):
+                raise ValueError("Unexpected Docker API response")
+
+            version = ""
+            try:
+                version_response = await client.get(f"{DOCKER_API_URL}/version")
+                version_response.raise_for_status()
+                version = str(version_response.json().get("Version") or "")
+            except (httpx.HTTPError, ValueError, TypeError):
+                pass
+
+            semaphore = asyncio.Semaphore(12)
+
+            async def container_summary(item):
+                container_id = str(item.get("Id") or "")
+                inspected = {}
+                if container_id:
+                    async with semaphore:
+                        try:
+                            detail_response = await client.get(
+                                f"{DOCKER_API_URL}/containers/{container_id}/json"
+                            )
+                            detail_response.raise_for_status()
+                            inspected = detail_response.json()
+                        except (httpx.HTTPError, ValueError, TypeError):
+                            inspected = {}
+
+                state_data = inspected.get("State") or {}
+                labels = item.get("Labels") or {}
+                names = [str(name).lstrip("/") for name in (item.get("Names") or [])]
+                return {
+                    "id": container_id[:12],
+                    "name": names[0] if names else container_id[:12],
+                    "names": names,
+                    "image": str(item.get("Image") or ""),
+                    "state": str(item.get("State") or "unknown").lower(),
+                    "status": str(item.get("Status") or ""),
+                    "created": item.get("Created"),
+                    "started_at": state_data.get("StartedAt"),
+                    "restart_count": int(inspected.get("RestartCount") or 0),
+                    "health": ((state_data.get("Health") or {}).get("Status") or ""),
+                    "ports": item.get("Ports") or [],
+                    "compose_project": str(labels.get("com.docker.compose.project") or ""),
+                    "compose_service": str(labels.get("com.docker.compose.service") or ""),
+                }
+
+            containers = await asyncio.gather(
+                *(container_summary(item) for item in raw_containers)
+            )
+            containers.sort(key=lambda item: (item["state"] != "running", item["name"].lower()))
+
+            running = sum(1 for item in containers if item["state"] == "running")
+            restarting = sum(1 for item in containers if item["state"] == "restarting")
+            return {
+                "configured": True,
+                "online": True,
+                "docker_version": version,
+                "total": len(containers),
+                "running": running,
+                "stopped": len(containers) - running - restarting,
+                "restarting": restarting,
+                "containers": containers,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            }
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        raise HTTPException(
+            503,
+            "Docker API недоступен. Проверьте docker-api-proxy и его подключение к Docker."
+        ) from exc
 
 
 @app.get("/api/apps")
