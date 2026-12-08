@@ -1023,11 +1023,7 @@ COMPOSE_DISCOVERY_ROOTS = tuple(
 
 
 def _inside_compose_discovery_root(path: Path) -> bool:
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError:
-        return False
-    return any(resolved == root or root in resolved.parents for root in COMPOSE_DISCOVERY_ROOTS)
+    return any(path == root or root in path.parents for root in COMPOSE_DISCOVERY_ROOTS)
 
 
 def _host_compose_path(container_path: str, mounts: list[dict]) -> Path | None:
@@ -1052,13 +1048,20 @@ def _host_compose_path(container_path: str, mounts: list[dict]) -> Path | None:
         matches.append((len(destination.parts), source / relative))
 
     host_path = max(matches, key=lambda item: item[0])[1] if matches else candidate
+    if not host_path.is_absolute():
+        return None
+    # Resolve against the read-only host-root bind mount, not the container's
+    # own filesystem namespace (the host source may not be mounted directly).
+    host_view = Path("/host") / host_path.relative_to("/")
     try:
-        host_path = host_path.resolve(strict=True)
-    except OSError:
+        resolved_view = host_view.resolve(strict=True)
+        resolved_relative = resolved_view.relative_to(Path("/host"))
+    except (OSError, ValueError):
         return None
-    if not host_path.is_file() or not _inside_compose_discovery_root(host_path):
+    resolved_host_path = Path("/") / resolved_relative
+    if not resolved_view.is_file() or not _inside_compose_discovery_root(resolved_host_path):
         return None
-    return host_path
+    return resolved_host_path
 
 
 async def _discover_external_compose_projects(containers: list[dict]) -> dict:
