@@ -993,7 +993,7 @@ COMPOSE_BINARY = Path("/host/usr/libexec/docker/cli-plugins/docker-compose")
 COMPOSE_MAX_BYTES = 256 * 1024
 COMPOSE_BACKUP_RETENTION = 20
 COMPOSE_LOCK = threading.Lock()
-COMPOSE_BACKUP_RE = re.compile(r"^docker-compose-\\d{8}-\\d{6}-\\d{6}\\.yml$")
+COMPOSE_BACKUP_RE = re.compile(r"^docker-compose-\d{8}-\d{6}-\d{6}\.yml$")
 COMPOSE_PROJECTS = {
     "opt": {
         "name": "Dashboard",
@@ -1188,7 +1188,7 @@ def compose_save(payload: ComposeSaveDocument):
         _compose_validate_text(project, payload.content)
         backup = _compose_create_backup(project)
         try:
-            with project["file"].open("w", encoding="utf-8", newline="\\n") as target:
+            with project["file"].open("w", encoding="utf-8", newline="\n") as target:
                 target.write(payload.content)
                 target.flush()
                 os.fsync(target.fileno())
@@ -1209,9 +1209,9 @@ def compose_apply(payload: ComposeAction):
         _compose_validate_text(project, content)
         backup = _compose_create_backup(project)
         result = _compose_run(project, [str(project["file"]), "up", "-d"], timeout=180)
-        output = (result.stdout + "\\n" + result.stderr).strip()[-10000:]
+        output = (result.stdout + "\n" + result.stderr).strip()[-10000:]
         if result.returncode:
-            raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\\n{output}")
+            raise HTTPException(502, f"Применение Compose завершилось с ошибкой. Резервная копия: {backup}\n{output}")
         return {"ok": True, "backup": backup, "output": output, "message": "docker compose up -d выполнен"}
 
 
