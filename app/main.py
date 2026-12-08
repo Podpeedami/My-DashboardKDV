@@ -1122,13 +1122,21 @@ async def _discover_external_compose_projects(containers: list[dict]) -> dict:
         if not app_file.is_file():
             continue
         editable = app_file == direct_file and writable_mount
+        # Projects stored as /opt/compose-projects/<id>/compose.yaml are
+        # Dashboard-managed even when first encountered through Docker labels.
+        # Keep all other discovered projects (including /opt/dash) protected.
+        managed_root = COMPOSE_MANAGED_DIR.resolve()
+        managed = (
+            host_file.name == "compose.yaml"
+            and host_file.parent == managed_root / project_id
+        )
         discovered[project_id] = {
             "name": project_id,
             "host_file": str(host_file),
             "file": app_file,
             "project_dir": app_file.parent,
             "backup_dir": DATA_DIR / "compose-backups" / project_id,
-            "managed": False,
+            "managed": managed,
             "discovered": True,
             "editable": editable,
         }
