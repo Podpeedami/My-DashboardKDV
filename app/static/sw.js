@@ -1,9 +1,9 @@
-const CACHE_NAME = 'mdkdv-pwa-v2.19.0-sidebar-clock';
+const CACHE_NAME = 'mdkdv-pwa-v2.20.0-clock-above-nav';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
-  '/static/style.css?v=70',
-  '/static/app.js?v=71',
+  '/static/style.css?v=71',
+  '/static/app.js?v=72',
   '/static/assets/default-background.png',
   '/static/pwa/icon-192.png',
   '/static/pwa/icon-512.png'
