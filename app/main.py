@@ -990,6 +990,119 @@ async def docker_container_action(container_id: str, action: str):
         raise HTTPException(503, "Не удалось выполнить действие через Docker API proxy") from exc
 
 
+
+NODE_EXPORTER_URL = os.getenv("NODE_EXPORTER_URL", "http://node-exporter:9100/metrics").strip()
+_server_metrics_lock = threading.Lock()
+_server_metrics_previous = {"cpu": None, "network": None, "at": None}
+
+
+def _parse_prometheus_metrics(payload: str):
+    metrics = {}
+    pattern = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{[^}]*\})?\s+([-+0-9.eE]+)')
+    for line in payload.splitlines():
+        match = pattern.match(line)
+        if not match:
+            continue
+        name, labels_raw, raw_value = match.groups()
+        labels = {}
+        if labels_raw:
+            labels = dict(re.findall(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:\\\\.|[^"])*)"', labels_raw))
+        try:
+            value = float(raw_value)
+        except ValueError:
+            continue
+        metrics.setdefault(name, []).append((labels, value))
+    return metrics
+
+
+def _metric_sum(metrics, name, predicate=None):
+    return sum(value for labels, value in metrics.get(name, [])
+               if predicate is None or predicate(labels))
+
+
+@app.get("/api/server/metrics")
+async def server_metrics():
+    """Read host metrics from the private Node Exporter service."""
+    timeout = httpx.Timeout(5.0, connect=1.5)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.get(NODE_EXPORTER_URL)
+            response.raise_for_status()
+            metrics = _parse_prometheus_metrics(response.text)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(503, "Node Exporter недоступен. Проверьте сервис node-exporter в Docker Compose.") from exc
+
+    cpu_total = _metric_sum(metrics, "node_cpu_seconds_total")
+    cpu_idle = _metric_sum(metrics, "node_cpu_seconds_total",
+                           lambda labels: labels.get("mode") in {"idle", "iowait"})
+    now = time.monotonic()
+    cpu_percent = 0.0
+    network_rx = _metric_sum(metrics, "node_network_receive_bytes_total",
+                             lambda labels: labels.get("device") != "lo")
+    network_tx = _metric_sum(metrics, "node_network_transmit_bytes_total",
+                             lambda labels: labels.get("device") != "lo")
+    rx_rate = tx_rate = 0.0
+    with _server_metrics_lock:
+        previous = _server_metrics_previous
+        if previous["cpu"] is not None and previous["at"] is not None:
+            elapsed = max(0.001, now - previous["at"])
+            total_delta = cpu_total - previous["cpu"][0]
+            idle_delta = cpu_idle - previous["cpu"][1]
+            if total_delta > 0:
+                cpu_percent = max(0.0, min(100.0, (1.0 - idle_delta / total_delta) * 100.0))
+            if previous["network"] is not None:
+                rx_rate = max(0.0, (network_rx - previous["network"][0]) / elapsed)
+                tx_rate = max(0.0, (network_tx - previous["network"][1]) / elapsed)
+        _server_metrics_previous.update({
+            "cpu": (cpu_total, cpu_idle),
+            "network": (network_rx, network_tx),
+            "at": now,
+        })
+
+    memory_total = _metric_sum(metrics, "node_memory_MemTotal_bytes")
+    memory_available = _metric_sum(metrics, "node_memory_MemAvailable_bytes")
+    swap_total = _metric_sum(metrics, "node_memory_SwapTotal_bytes")
+    swap_free = _metric_sum(metrics, "node_memory_SwapFree_bytes")
+    uptime = max(0.0, now - now + _metric_sum(metrics, "node_time_seconds") -
+                 _metric_sum(metrics, "node_boot_time_seconds"))
+    disks = []
+    ignored_fs = {"tmpfs", "devtmpfs", "overlay", "squashfs", "proc", "sysfs", "cgroup", "cgroup2",
+                  "devpts", "securityfs", "debugfs", "tracefs", "fusectl", "mqueue", "hugetlbfs"}
+    for labels, total in metrics.get("node_filesystem_size_bytes", []):
+        mount = labels.get("mountpoint", "")
+        fstype = labels.get("fstype", "")
+        device = labels.get("device", "")
+        if not mount or fstype in ignored_fs or mount.startswith(("/proc", "/sys", "/dev", "/run")):
+            continue
+        if not total or not device:
+            continue
+        available = next((value for item_labels, value in metrics.get("node_filesystem_avail_bytes", [])
+                          if item_labels.get("mountpoint") == mount and item_labels.get("device") == device), 0.0)
+        used = max(0.0, total - available)
+        disks.append({"mount": mount, "device": device, "fstype": fstype,
+                      "total_bytes": int(total), "used_bytes": int(used),
+                      "used_percent": round(min(100.0, used / total * 100.0), 1)})
+    disks.sort(key=lambda item: (item["mount"] != "/", item["mount"]))
+    temperatures = [round(value, 1) for labels, value in metrics.get("node_hwmon_temp_celsius", [])
+                   if -20 <= value <= 150]
+    load = [_metric_sum(metrics, f"node_load{index}") for index in range(1, 4)]
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "hostname": socket.gethostname(),
+        "cpu_percent": round(cpu_percent, 1),
+        "memory": {"total_bytes": int(memory_total), "used_bytes": int(max(0, memory_total - memory_available)),
+                   "available_bytes": int(memory_available),
+                   "used_percent": round(max(0.0, memory_total - memory_available) / memory_total * 100.0, 1) if memory_total else 0.0},
+        "swap": {"total_bytes": int(swap_total), "used_bytes": int(max(0.0, swap_total - swap_free)),
+                 "used_percent": round(max(0.0, swap_total - swap_free) / swap_total * 100.0, 1) if swap_total else 0.0},
+        "uptime_seconds": int(uptime),
+        "load_average": [round(value, 2) for value in load],
+        "network": {"rx_bytes_per_second": round(rx_rate, 1), "tx_bytes_per_second": round(tx_rate, 1)},
+        "temperatures_celsius": temperatures,
+        "disks": disks[:12],
+    }
+
+
 @app.get("/api/apps")
 def list_apps():
     with db() as conn:
