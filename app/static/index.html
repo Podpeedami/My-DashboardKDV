@@ -130,7 +130,7 @@
     </header>
     <div class="compose-warning">
       <strong>Внимание: применение меняет Docker-контейнеры.</strong>
-      <span>Сначала проверьте YAML и сохраните файл. Команда применения — только <code>docker compose up -d</code>; автоматического удаления контейнеров и <code>down -v</code> нет.</span>
+      <span>Сначала проверьте YAML и сохраните файл. Применение выполняет <code>docker compose up -d</code>. Удаление пользовательского проекта доступно отдельно; Docker volumes не удаляются.</span>
     </div>
     <div id="composeMessage" class="docker-message" aria-live="polite"></div>
     <div class="compose-project-picker">
@@ -138,6 +138,7 @@
       <select id="composeProjectSelect" onchange="selectComposeProject(this.value)" aria-label="Выбрать Compose-проект" disabled>
         <option value="opt">Загрузка проектов…</option>
       </select>
+      <button id="composeDeleteProjectButton" class="compose-delete-project-button" type="button" onclick="deleteComposeProject()" hidden>Удалить проект</button>
     </div>
     <div class="compose-editor-toolbar">
       <span id="composeFileStatus">Загрузка файла…</span>

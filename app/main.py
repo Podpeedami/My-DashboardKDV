@@ -991,6 +991,7 @@ COMPOSE_FILE = Path("/compose/docker-compose.yml")
 COMPOSE_BACKUPS_DIR = Path("/compose/backups")
 COMPOSE_MANAGED_DIR = Path("/opt/compose-projects")
 COMPOSE_BINARY = Path("/host/usr/libexec/docker/cli-plugins/docker-compose")
+DOCKER_BINARY = Path("/host/usr/bin/docker")
 COMPOSE_MAX_BYTES = 256 * 1024
 COMPOSE_BACKUP_RETENTION = 20
 COMPOSE_LOCK = threading.Lock()
@@ -1231,6 +1232,80 @@ async def compose_create_project(payload: ComposeCreateProject):
         shutil.rmtree(project_dir, ignore_errors=True)
         raise
     return {"ok": True, "project_id": project_id, "file": f"/opt/compose-projects/{project_id}/compose.yaml", "message": "Проект создан. Добавьте сервисы, проверьте YAML и сохраните файл."}
+
+
+@app.delete("/api/compose/projects/{project_id}")
+def compose_delete_project(project_id: str):
+    project = _compose_project(project_id)
+    if project_id in COMPOSE_PROJECTS or not project.get("managed"):
+        raise HTTPException(403, "Системные Compose-проекты нельзя удалить")
+
+    _compose_paths_ready(project)
+    project_dir = project["project_dir"]
+    try:
+        managed_root = COMPOSE_MANAGED_DIR.resolve(strict=True)
+        resolved_dir = project_dir.resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(404, "Каталог Compose-проекта не найден") from exc
+    if resolved_dir.parent != managed_root or resolved_dir == managed_root:
+        raise HTTPException(403, "Удаление за пределами каталога пользовательских проектов запрещено")
+
+    with COMPOSE_LOCK:
+        # Capture the exact image references before removing the project's containers.
+        images_result = _compose_run(project, [str(project["file"]), "config", "--images"], timeout=30)
+        if images_result.returncode:
+            detail = (images_result.stderr or images_result.stdout or "Не удалось получить список образов").strip()
+            raise HTTPException(400, detail[-4000:])
+        images = list(dict.fromkeys(line.strip() for line in images_result.stdout.splitlines() if line.strip()))
+
+        # Keep a final copy of the Compose file. Project backups are intentionally retained.
+        backup = _compose_create_backup(project)
+        down_result = _compose_run(project, [str(project["file"]), "down", "--remove-orphans"], timeout=180)
+        output = (down_result.stdout + "\n" + down_result.stderr).strip()[-10000:]
+        if down_result.returncode:
+            raise HTTPException(502, f"Не удалось удалить контейнеры и сети проекта. Compose-файл сохранён. Резервная копия: {backup}\n{output}")
+
+        images_removed = []
+        images_kept = []
+        docker_available = DOCKER_BINARY.is_file() and os.access(DOCKER_BINARY, os.X_OK)
+        for image in images:
+            if not docker_available:
+                images_kept.append({"image": image, "reason": "Docker CLI хоста недоступен"})
+                continue
+            try:
+                image_result = subprocess.run(
+                    [str(DOCKER_BINARY), "image", "rm", image],
+                    text=True,
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                    cwd=str(project_dir),
+                    env={**os.environ, "DOCKER_CONFIG": "/root/.docker"},
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                images_kept.append({"image": image, "reason": str(exc)[:500]})
+                continue
+            if image_result.returncode == 0:
+                images_removed.append(image)
+            else:
+                reason = (image_result.stderr or image_result.stdout or "Docker не удалил образ").strip()
+                images_kept.append({"image": image, "reason": reason[-1000:]})
+
+        try:
+            shutil.rmtree(resolved_dir)
+        except OSError as exc:
+            raise HTTPException(500, f"Контейнеры удалены, но каталог проекта удалить не удалось: {exc}") from exc
+
+        return {
+            "ok": True,
+            "project_id": project_id,
+            "backup": backup,
+            "images_removed": images_removed,
+            "images_kept": images_kept,
+            "backups_path": str(project["backup_dir"]),
+            "output": output,
+            "message": "Compose-проект удалён. Контейнеры и сети удалены; volumes не затронуты.",
+        }
 
 
 @app.get("/api/compose/config")
