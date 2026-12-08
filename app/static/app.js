@@ -9,6 +9,10 @@ let deferredPwaInstallPrompt = null;
 let selectedAppsForExport = new Set();
 let bulkSelectMode = false;
 let bulkSelectedAppIds = new Set();
+let activeAppView = 'dashboard';
+let dockerContainers = [];
+let dockerRefreshTimer = null;
+let dockerLoading = false;
 
 
 
@@ -1801,6 +1805,138 @@ async function restoreFullBackup(event){
 function escapeHtml(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;')}
 function escapeAttr(v){return escapeHtml(v)}
 
+
+// DOCKER MONITOR — read-only container overview.
+function switchAppView(view){
+  const next = view === 'docker' ? 'docker' : 'dashboard';
+  activeAppView = next;
+  document.getElementById('dashboardPage')?.classList.toggle('hidden', next !== 'dashboard');
+  document.getElementById('dockerPage')?.classList.toggle('hidden', next !== 'docker');
+  document.getElementById('navDashboard')?.classList.toggle('active', next === 'dashboard');
+  document.getElementById('navDocker')?.classList.toggle('active', next === 'docker');
+  document.getElementById('navDashboard')?.setAttribute('aria-current', next === 'dashboard' ? 'page' : 'false');
+  document.getElementById('navDocker')?.setAttribute('aria-current', next === 'docker' ? 'page' : 'false');
+  if(dockerRefreshTimer){clearInterval(dockerRefreshTimer);dockerRefreshTimer=null;}
+  if(next === 'docker'){
+    loadDockerContainers();
+    dockerRefreshTimer=setInterval(()=>loadDockerContainers(true),15000);
+  }
+}
+
+function formatDockerUptime(startedAt){
+  if(!startedAt || startedAt.startsWith('0001-')) return '—';
+  const started=Date.parse(startedAt);
+  if(!Number.isFinite(started)) return '—';
+  const seconds=Math.max(0,Math.floor((Date.now()-started)/1000));
+  const days=Math.floor(seconds/86400);
+  const hours=Math.floor((seconds%86400)/3600);
+  const minutes=Math.floor((seconds%3600)/60);
+  if(days) return days+' дн. '+hours+' ч.';
+  if(hours) return hours+' ч. '+minutes+' мин.';
+  return minutes+' мин.';
+}
+
+function dockerStateLabel(state){
+  const labels={running:'Работает',exited:'Остановлен',created:'Создан',restarting:'Перезапуск',paused:'Приостановлен',dead:'Ошибка',removing:'Удаляется'};
+  return labels[state]||state||'Неизвестно';
+}
+
+function renderDockerMonitor(data){
+  const overview=document.getElementById('dockerOverview');
+  const list=document.getElementById('dockerContainerList');
+  const message=document.getElementById('dockerMessage');
+  const updated=document.getElementById('dockerUpdatedAt');
+  if(!overview||!list||!message)return;
+
+  if(!data?.configured){
+    overview.innerHTML='';
+    list.innerHTML='';
+    message.innerHTML='<div class="docker-empty"><strong>Docker Monitor не настроен</strong><span>Нужен read-only docker-socket-proxy и переменная DOCKER_API_URL. Прямой доступ Dashboard к Docker socket не используется.</span></div>';
+    return;
+  }
+  const containers=Array.isArray(data.containers)?data.containers:[];
+  const running=Number(data.running)||0;
+  const stopped=Number(data.stopped)||0;
+  const restarting=Number(data.restarting)||0;
+  overview.innerHTML=[
+    ['Всего контейнеров',Number(data.total)||containers.length,'total'],
+    ['Работают',running,'running'],
+    ['Остановлены',stopped,'stopped'],
+    ['Перезапускаются',restarting,'restarting']
+  ].map(([label,value,kind])=>'<div class="docker-stat '+kind+'"><span>'+label+'</span><strong>'+value+'</strong></div>').join('');
+  if(updated) updated.textContent='Обновлено: '+new Date(data.checked_at||Date.now()).toLocaleTimeString('ru-RU')+(data.docker_version?' · Docker '+escapeHtml(data.docker_version):'');
+  message.textContent='';
+  const query=(document.getElementById('dockerSearch')?.value||'').trim().toLowerCase();
+  const filter=document.getElementById('dockerStateFilter')?.value||'all';
+  const filtered=containers.filter(item=>{
+    const haystack=[item.name,item.image,item.id,item.compose_project,item.compose_service,...(item.names||[])].join(' ').toLowerCase();
+    if(query&&!haystack.includes(query))return false;
+    if(filter==='running'&&item.state!=='running')return false;
+    if(filter==='restarting'&&item.state!=='restarting')return false;
+    if(filter==='stopped'&&['running','restarting'].includes(item.state))return false;
+    return true;
+  });
+  if(!filtered.length){
+    list.innerHTML='<div class="docker-empty"><strong>Контейнеры не найдены</strong><span>Измени поисковый запрос или фильтр.</span></div>';
+    return;
+  }
+  list.innerHTML=filtered.map(item=>{
+    const state=String(item.state||'unknown').toLowerCase();
+    const stateClass=['running','restarting'].includes(state)?state:'stopped';
+    const ports=(item.ports||[]).map(port=>{
+      const target=String(port.PrivatePort||'')+'/'+String(port.Type||'tcp');
+      return port.PublicPort?String(port.PublicPort)+' → '+target:target;
+    });
+    const details=[
+      item.image?'<span><b>Образ:</b> '+escapeHtml(item.image)+'</span>':'',
+      item.compose_project?'<span><b>Compose project:</b> '+escapeHtml(item.compose_project)+'</span>':'',
+      item.compose_service?'<span><b>Compose service:</b> '+escapeHtml(item.compose_service)+'</span>':'',
+      ports.length?'<span><b>Порты:</b> '+escapeHtml(ports.join(', '))+'</span>':'',
+      item.health?'<span><b>Health:</b> '+escapeHtml(item.health)+'</span>':''
+    ].filter(Boolean).join('');
+    return '<article class="docker-container-card">'+
+      '<div class="docker-container-main"><div class="docker-container-identity"><span class="docker-state-dot '+stateClass+'"></span><div><strong>'+escapeHtml(item.name||item.id)+'</strong><small>'+escapeHtml(item.id||'')+'</small></div></div>'+
+      '<span class="docker-state-badge '+stateClass+'">'+escapeHtml(dockerStateLabel(state))+'</span></div>'+
+      '<div class="docker-container-meta"><span><b>Образ:</b> '+escapeHtml(item.image||'—')+'</span><span><b>Работает:</b> '+(state==='running'?escapeHtml(formatDockerUptime(item.started_at)):'—')+'</span><span><b>Перезапуски:</b> '+(Number(item.restart_count)||0)+'</span><span><b>Статус:</b> '+escapeHtml(item.status||'—')+'</span></div>'+
+      (details?'<details class="docker-container-details"><summary>Подробнее</summary><div>'+details+'</div></details>':'')+
+      '</article>';
+  }).join('');
+}
+
+async function loadDockerContainers(silent=false){
+  if(dockerLoading)return;
+  dockerLoading=true;
+  const button=document.getElementById('dockerRefreshButton');
+  if(button)button.disabled=true;
+  try{
+    const response=await fetch('/api/docker/containers',{cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||'Не удалось получить данные Docker');
+    dockerContainers=Array.isArray(data.containers)?data.containers:[];
+    renderDockerMonitor(data);
+  }catch(error){
+    const message=document.getElementById('dockerMessage');
+    if(message)message.innerHTML='<div class="docker-empty error"><strong>Docker API недоступен</strong><span>'+escapeHtml(error.message)+'</span></div>';
+    const list=document.getElementById('dockerContainerList');
+    if(list)list.innerHTML='';
+    const overview=document.getElementById('dockerOverview');
+    if(overview)overview.innerHTML='';
+  }finally{
+    dockerLoading=false;
+    if(button)button.disabled=false;
+  }
+}
+
+function refreshDockerFilter(){
+  const data={configured:true,containers:dockerContainers,total:dockerContainers.length,
+    running:dockerContainers.filter(x=>x.state==='running').length,
+    restarting:dockerContainers.filter(x=>x.state==='restarting').length,
+    stopped:dockerContainers.filter(x=>!['running','restarting'].includes(x.state)).length};
+  renderDockerMonitor(data);
+}
+// END DOCKER MONITOR
+
+
 async function registerPwa(){
   if(!('serviceWorker' in navigator)) return;
   try{
@@ -1834,6 +1970,11 @@ function setupPwaInstall(){
 
 document.addEventListener('DOMContentLoaded',()=>{
   applyTileLayout(tileLayout);
+  document.getElementById('navDashboard')?.addEventListener('click',()=>switchAppView('dashboard'));
+  document.getElementById('navDocker')?.addEventListener('click',()=>switchAppView('docker'));
+  document.getElementById('dockerRefreshButton')?.addEventListener('click',()=>loadDockerContainers());
+  document.getElementById('dockerSearch')?.addEventListener('input',refreshDockerFilter);
+  document.getElementById('dockerStateFilter')?.addEventListener('change',refreshDockerFilter);
 
   const searchField=document.getElementById('search');
   if(searchField){

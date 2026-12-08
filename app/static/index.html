@@ -12,12 +12,30 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png">
   <link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
   <title>My DashboardKDV</title>
-  <link rel="stylesheet" href="/static/style.css?v=68">
+  <link rel="stylesheet" href="/static/style.css?v=69">
 </head>
 <body>
 <div class="background"><div id="backgroundImage" class="background-image"></div></div>
 
-<main class="container">
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Основная навигация">
+    <div class="sidebar-brand">
+      <span class="sidebar-brand-mark">K</span>
+      <span><strong>My Dashboard</strong><small>KDV</small></span>
+    </div>
+    <nav class="sidebar-nav">
+      <button id="navDashboard" class="sidebar-nav-item active" type="button" data-view="dashboard" aria-current="page">
+        <span class="sidebar-nav-icon">⌂</span><span>Главная</span>
+      </button>
+      <button id="navDocker" class="sidebar-nav-item" type="button" data-view="docker">
+        <span class="sidebar-nav-icon">🐳</span><span>Docker Monitor</span>
+      </button>
+    </nav>
+    <div class="sidebar-footer"><span class="sidebar-footer-dot"></span> My DashboardKDV</div>
+  </aside>
+
+  <main class="container">
+  <section id="dashboardPage" class="view-page">
   <header class="header">
     <div>
       <div class="brand">My DashboardKDV</div>
@@ -69,8 +87,33 @@
   </section>
 
   <section id="dashboard"></section>
+  </section>
 
-</main>
+  <section id="dockerPage" class="view-page hidden" aria-labelledby="dockerPageTitle">
+    <header class="docker-page-header">
+      <div>
+        <div class="brand">CONTAINER INFRASTRUCTURE</div>
+        <h1 id="dockerPageTitle">Docker Monitor</h1>
+        <p>Состояние контейнеров Docker в реальном времени</p>
+      </div>
+      <button id="dockerRefreshButton" type="button">↻ Обновить</button>
+    </header>
+    <div id="dockerOverview" class="docker-overview"></div>
+    <div class="docker-toolbar">
+      <input id="dockerSearch" type="search" placeholder="Поиск контейнера, образа или сервиса…" aria-label="Поиск контейнеров">
+      <select id="dockerStateFilter" aria-label="Фильтр по состоянию">
+        <option value="all">Все состояния</option>
+        <option value="running">Работают</option>
+        <option value="stopped">Остановлены</option>
+        <option value="restarting">Перезапускаются</option>
+      </select>
+      <span id="dockerUpdatedAt" class="docker-updated-at">Данные ещё не загружены</span>
+    </div>
+    <div id="dockerMessage" class="docker-message" aria-live="polite"></div>
+    <section id="dockerContainerList" class="docker-container-list" aria-live="polite"></section>
+  </section>
+  </main>
+</div>
 
 <div id="modal" class="modal hidden">
   <div class="modal-card">
@@ -550,7 +593,7 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=69"></script>
+<script src="/static/app.js?v=70"></script>
 
 </body>
 </html>
