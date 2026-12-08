@@ -990,7 +990,7 @@ async def docker_container_action(container_id: str, action: str):
 COMPOSE_FILE = Path("/compose/docker-compose.yml")
 COMPOSE_BACKUPS_DIR = Path("/compose/backups")
 COMPOSE_BINARY = Path("/host/usr/libexec/docker/cli-plugins/docker-compose")
-COMPOSE_PROJECT_DIR = "/host/opt"
+COMPOSE_PROJECT_DIR = "/opt"
 COMPOSE_MAX_BYTES = 256 * 1024
 COMPOSE_BACKUP_RETENTION = 20
 COMPOSE_LOCK = threading.Lock()
