@@ -1994,7 +1994,7 @@ function composeSetMessage(message,isError=false){
 }
 function composeSetBusy(value){
   composeBusy=!!value;
-  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton','composeProjectSelect']){
+  for(const id of ['composeReloadButton','composeValidateButton','composeSaveButton','composeApplyButton','composeProjectSelect','composeCreateProjectButton']){
     const button=document.getElementById(id);if(button)button.disabled=composeBusy;
   }
 }
@@ -2038,12 +2038,31 @@ async function loadComposeProjects(){
       select.value=composeProjectId;
       select.disabled=composeProjects.length===0;
     }
+    const createButton=document.getElementById('composeCreateProjectButton');
+    if(createButton)createButton.disabled=!data.creation_enabled;
     if(!composeProjects.length)throw new Error('Не найдены запущенные Compose-проекты с разрешёнными файлами.');
     await loadComposeConfig();
   }catch(error){
     composeSetMessage(error.message,true);
     const editor=document.getElementById('composeEditor');if(editor)editor.disabled=true;
   }
+}
+async function createComposeProject(){
+  const editor=document.getElementById('composeEditor');
+  if(editor&&editor.value!==composeOriginalContent&&!confirm('Есть несохранённые изменения. Создать проект и переключиться без сохранения?'))return;
+  const projectId=prompt('Имя нового проекта (латиница, цифры, дефис или подчёркивание):');
+  if(projectId===null)return;
+  const slug=projectId.trim().toLowerCase();
+  if(!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(slug)){alert('Имя должно начинаться с латинской буквы или цифры и содержать только a-z, 0-9, дефис и подчёркивание.');return;}
+  const button=document.getElementById('composeCreateProjectButton');
+  if(button)button.disabled=true;
+  try{
+    const data=await composeApi('/api/compose/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:slug})});
+    composeProjectId=slug;
+    await loadComposeProjects();
+    composeSetMessage(data.message||'Новый Compose-проект создан.');
+  }catch(error){composeSetMessage(error.message,true);}
+  finally{if(button)button.disabled=false;}
 }
 async function selectComposeProject(projectId){
   if(composeBusy||!composeProjects.some(project=>project.id===projectId))return;
