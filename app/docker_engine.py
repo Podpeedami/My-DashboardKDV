@@ -28,6 +28,27 @@ async def _get(path, params=None):
     return response.json()
 
 
+async def container_mounts(container_id):
+    """Return only bind-mount source/destination metadata for internal path mapping."""
+    if not ID_RE.fullmatch(container_id):
+        return []
+    try:
+        raw = await _get(f"/containers/{container_id}/json")
+    except (httpx.HTTPError, ValueError, TypeError):
+        return []
+    result = []
+    for mount in raw.get("Mounts") or []:
+        source = str(mount.get("Source") or "")
+        destination = str(mount.get("Destination") or "")
+        if source.startswith("/") and destination.startswith("/"):
+            result.append({
+                "source": source,
+                "destination": destination,
+                "rw": bool(mount.get("RW")),
+            })
+    return result
+
+
 async def _post(path):
     response = await _client.post(path)
     if response.status_code not in (200, 201, 202, 204, 304):

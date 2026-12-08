@@ -2006,11 +2006,17 @@ async function composeApi(url,options={}){
   return data;
 }
 function updateComposeProjectActions(){
-  const button=document.getElementById('composeDeleteProjectButton');
-  if(!button)return;
   const selected=composeProjects.find(project=>project.id===composeProjectId);
-  button.hidden=!selected?.managed;
-  button.disabled=composeBusy||!selected?.managed;
+  const button=document.getElementById('composeDeleteProjectButton');
+  if(button){
+    button.hidden=!selected?.managed;
+    button.disabled=composeBusy||!selected?.managed;
+  }
+  const editable=!!selected?.editable;
+  for(const id of ['composeValidateButton','composeSaveButton','composeApplyButton']){
+    const control=document.getElementById(id);
+    if(control)control.disabled=composeBusy||!editable;
+  }
 }
 function renderComposeBackups(items){
   const node=document.getElementById('composeBackups');if(!node)return;
@@ -2091,13 +2097,13 @@ async function loadComposeConfig(){
   try{
     const data=await composeApi('/api/compose/config?project_id='+encodeURIComponent(composeProjectId));
     composeOriginalContent=data.content;composeServerHash=data.sha256;composeValidatedContent=null;
-    if(editor){editor.value=data.content;editor.disabled=false;highlightComposeYaml();}
+    if(editor){editor.value=data.content;editor.disabled=!data.editable;highlightComposeYaml();}
     const fileStatus=document.getElementById('composeFileStatus');
-    if(fileStatus)fileStatus.textContent=data.file+' · '+data.content.length.toLocaleString('ru-RU')+' символов';
+    if(fileStatus)fileStatus.textContent=data.file+' · '+data.content.length.toLocaleString('ru-RU')+' символов'+(data.editable?'':' · только просмотр');
     const validation=document.getElementById('composeValidationStatus');
     if(validation)validation.textContent='Не проверен';
     renderComposeBackups(data.backups||[]);
-    composeSetMessage('Файл проекта загружен. Изменения ещё не сохранены.');
+    composeSetMessage(data.editable?'Файл проекта загружен. Изменения ещё не сохранены.':'Файл найден и доступен только для просмотра. Для редактирования подключите его каталог в Dashboard с правом записи.');
   }catch(error){
     if(editor){editor.value='';editor.disabled=true;}
     composeSetMessage(error.message,true);
