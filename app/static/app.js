@@ -2152,7 +2152,10 @@ async function deleteComposeProject(){
   if(composeBusy)return;
   const project=composeProjects.find(item=>item.id===composeProjectId);
   if(!project?.managed){composeSetMessage('Удалять можно только пользовательские Compose-проекты.',true);return;}
-  const confirmed=confirm('Удалить проект «'+project.name+'» ('+project.id+')?\n\nБудут удалены контейнеры, сети, Compose-файл и папка проекта. Docker volumes сохранятся.\n\nОбразы будут удалены только если Docker не обнаружит другие контейнеры, использующие их. Системные проекты защищены.');
+  const editor=document.getElementById('composeEditor');
+  const unsaved=!!editor&&editor.value!==composeOriginalContent;
+  const warning=unsaved?'\n\nВ редакторе есть несохранённые изменения — они будут потеряны.':'';
+  const confirmed=confirm('Удалить проект «'+project.name+'» ('+project.id+')?\n\nБудут удалены контейнеры, сети, Compose-файл и папка проекта. Docker volumes сохранятся.\n\nОбразы будут удалены только если Docker не обнаружит другие контейнеры, использующие их. Системные проекты защищены.'+warning);
   if(!confirmed)return;
   composeSetBusy(true);composeSetMessage('Удаление проекта…');
   try{
