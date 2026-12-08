@@ -1232,61 +1232,7 @@ body.embedded-open { overflow:hidden; }
 }
 
 
-/* DASHBOARD CLOCK — placed in the left sidebar */
-.sidebar-clock {
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  gap:4px;
-  margin:0 2px;
-  padding:17px 10px;
-  border:1px solid var(--line);
-  border-radius:14px;
-  background:color-mix(in srgb,var(--panel2) 72%,transparent);
-  text-align:center;
-  line-height:1.35;
-}
-.dashboard-clock-time {
-  display:block;
-  color:var(--text);
-  font-size:clamp(25px,2.2vw,31px);
-  font-weight:800;
-  letter-spacing:1px;
-  font-variant-numeric:tabular-nums;
-}
-.dashboard-clock-date {
-  color:var(--text);
-  font-size:12px;
-  font-weight:650;
-  text-transform:capitalize;
-}
-.dashboard-clock-zone {
-  color:var(--muted);
-  font-size:9px;
-  letter-spacing:.5px;
-}
-@media(max-width:760px) {
-  .sidebar-clock {
-    order:3;
-    flex:1 0 100%;
-    flex-direction:row;
-    justify-content:center;
-    align-items:center;
-    gap:10px;
-    margin:2px 0 0;
-    padding:7px 10px;
-  }
-  .dashboard-clock-time {font-size:21px}
-  .dashboard-clock-date {font-size:11px}
-  .dashboard-clock-zone {font-size:9px}
-}
-@media(max-width:440px) {
-  .sidebar-clock {gap:7px;padding:6px 8px}
-  .dashboard-clock-time {font-size:19px}
-  .dashboard-clock-date {font-size:10px}
-  .dashboard-clock-zone {font-size:8px}
-}
-/* END DASHBOARD CLOCK */
+
 
 
 /* 2.19.0 — sidebar clock layout */
@@ -1362,3 +1308,62 @@ body.embedded-open { overflow:hidden; }
   .docker-overview{gap:8px}.docker-stat{padding:13px}.docker-stat strong{font-size:24px}
   .docker-container-meta{grid-template-columns:1fr}
 }
+
+
+/* 2.20.0 — clock above the sidebar navigation */
+.sidebar-clock {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:4px;
+  margin:0 2px -14px;
+  padding:13px 12px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:color-mix(in srgb,var(--panel2) 72%,transparent);
+  text-align:left;
+  line-height:1.35;
+}
+.dashboard-clock-time {
+  display:block;
+  color:var(--text);
+  font-size:clamp(25px,2.2vw,31px);
+  font-weight:800;
+  letter-spacing:1px;
+  font-variant-numeric:tabular-nums;
+}
+.dashboard-clock-date {
+  color:var(--text);
+  font-size:12px;
+  font-weight:650;
+  text-transform:capitalize;
+}
+.dashboard-clock-zone {
+  color:var(--muted);
+  font-size:9px;
+  letter-spacing:.3px;
+}
+@media(max-width:760px) {
+  .sidebar {flex-wrap:wrap;gap:8px 14px}
+  .sidebar-clock {
+    order:2;
+    flex:1 0 100%;
+    flex-direction:row;
+    justify-content:center;
+    align-items:center;
+    gap:10px;
+    margin:0;
+    padding:6px 9px;
+  }
+  .dashboard-clock-time {font-size:19px}
+  .dashboard-clock-date {font-size:11px}
+  .dashboard-clock-zone {font-size:9px}
+  .sidebar-nav {order:3;flex:1 0 100%;justify-content:center}
+}
+@media(max-width:440px) {
+  .sidebar-clock {gap:7px;padding:5px 8px}
+  .dashboard-clock-time {font-size:17px}
+  .dashboard-clock-date {font-size:10px}
+  .dashboard-clock-zone {font-size:8px}
+}
+/* END SIDEBAR CLOCK */
