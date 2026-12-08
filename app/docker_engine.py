@@ -6,12 +6,11 @@ implemented. Never expose raw inspect/config/environment data to API callers.
 import asyncio
 import os
 import re
-from urllib.parse import quote
 
 import httpx
 
 SOCKET_PATH = os.getenv("DOCKER_SOCKET", "/var/run/docker.sock")
-PROTECTED_CONTAINERS = {"my-dashboardkdv", "my-dashboardkdv-docker-proxy"}
+PROTECTED_CONTAINERS = {"my-dashboardkdv", "my-dashboardkdv-dev", "my-dashboardkdv-docker-proxy", "my-dashboardkdv-node-exporter"}
 ID_RE = re.compile(r"^[0-9a-fA-F]{12,64}$")
 _transport = httpx.AsyncHTTPTransport(uds=SOCKET_PATH)
 _client = httpx.AsyncClient(
