@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal read-only Docker API proxy with strict endpoint and response allowlists."""
+"""Docker API proxy with strict read endpoints and three allowlisted lifecycle actions."""
 
 import http.client
 import json
@@ -13,6 +13,8 @@ SOCKET_PATH = os.environ.get("DOCKER_SOCKET", "/var/run/docker.sock")
 LIST_PATH = re.compile(r"^/(?:v[0-9]+\.[0-9]+/)?containers/json$")
 DETAIL_PATH = re.compile(r"^/(?:v[0-9]+\.[0-9]+/)?containers/([0-9a-fA-F]{12,64})/json$")
 VERSION_PATH = re.compile(r"^/(?:v[0-9]+\.[0-9]+/)?version$")
+ACTION_PATH = re.compile(r"^/(?:v[0-9]+\.[0-9]+/)?containers/([0-9a-fA-F]{12,64})/(start|stop|restart)$")
+PROTECTED_CONTAINER_NAMES = {"my-dashboardkdv", "my-dashboardkdv-docker-proxy"}
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -33,6 +35,20 @@ def docker_get(path):
         if response.status < 200 or response.status >= 300:
             raise RuntimeError("Docker API returned HTTP %s" % response.status)
         return json.loads(payload.decode("utf-8"))
+    finally:
+        connection.close()
+
+
+def docker_post(path):
+    connection = UnixHTTPConnection("localhost", timeout=6)
+    try:
+        connection.request("POST", path, body=b"", headers={"Host": "localhost", "Content-Length": "0", "Connection": "close"})
+        response = connection.getresponse()
+        payload = response.read(4096)
+        if response.status not in (200, 201, 202, 204, 304):
+            detail = payload.decode("utf-8", errors="replace")[:240]
+            raise RuntimeError("Docker API returned HTTP %s: %s" % (response.status, detail))
+        return response.status
     finally:
         connection.close()
 
@@ -76,7 +92,7 @@ def safe_container_detail(item):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "KDV-Docker-ReadOnly-Proxy/1.0"
+    server_version = "KDV-Docker-Restricted-Proxy/1.1"
     sys_version = ""
 
     def send_json(self, status, value):
@@ -117,10 +133,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(502, {"error": "Docker API request failed", "detail": str(exc)[:240]})
 
     def do_HEAD(self):
-        self.send_json(405, {"error": "Only GET is allowed"})
+        self.send_json(405, {"error": "Only GET and allowlisted lifecycle POST actions are allowed"})
 
     def do_POST(self):
-        self.send_json(405, {"error": "Only GET is allowed"})
+        parsed = urlsplit(self.path)
+        match = ACTION_PATH.fullmatch(parsed.path)
+        if not match or parsed.query:
+            return self.send_json(403, {"error": "Docker action is not allowed"})
+        if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
+            return self.send_json(400, {"error": "Request body is not allowed"})
+        container_id, action = match.groups()
+        try:
+            inspected = docker_get("/containers/%s/json" % container_id)
+            container_name = str(inspected.get("Name") or "").lstrip("/").lower()
+            if container_name in PROTECTED_CONTAINER_NAMES:
+                return self.send_json(403, {"error": "Managing the Dashboard containers is forbidden"})
+            docker_post("/containers/%s/%s" % (container_id, action))
+            return self.send_json(200, {"ok": True, "action": action})
+        except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
+            self.send_json(502, {"error": "Docker action failed", "detail": str(exc)[:240]})
 
     def do_PUT(self):
         self.send_json(405, {"error": "Only GET is allowed"})
@@ -138,5 +169,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("0.0.0.0", 2375), Handler)
     server.daemon_threads = True
-    print("KDV Docker read-only proxy listening on :2375", flush=True)
+    print("KDV restricted Docker API proxy listening on :2375", flush=True)
     server.serve_forever()

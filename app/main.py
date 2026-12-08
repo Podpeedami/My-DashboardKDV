@@ -966,6 +966,30 @@ async def docker_containers():
         ) from exc
 
 
+@app.post("/api/docker/containers/{container_id}/{action}")
+async def docker_container_action(container_id: str, action: str):
+    """Run one explicitly allowlisted Docker lifecycle action through the restricted proxy."""
+    if not DOCKER_API_URL:
+        raise HTTPException(503, "Docker Monitor не настроен")
+    if not re.fullmatch(r"[0-9a-fA-F]{12,64}", container_id):
+        raise HTTPException(400, "Некорректный ID контейнера")
+    if action not in {"start", "stop", "restart"}:
+        raise HTTPException(400, "Недопустимое действие")
+    timeout = httpx.Timeout(12.0, connect=2.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.post(f"{DOCKER_API_URL}/containers/{container_id}/{action}")
+            if response.status_code >= 400:
+                try:
+                    detail = response.json().get("error") or response.json().get("detail")
+                except (ValueError, AttributeError):
+                    detail = None
+                raise HTTPException(response.status_code, str(detail or "Docker отклонил действие")[:240])
+            return {"ok": True, "action": action}
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Не удалось выполнить действие через Docker API proxy") from exc
+
+
 @app.get("/api/apps")
 def list_apps():
     with db() as conn:

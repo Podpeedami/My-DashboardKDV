@@ -1851,7 +1851,7 @@ function renderDockerMonitor(data){
   if(!data?.configured){
     overview.innerHTML='';
     list.innerHTML='';
-    message.innerHTML='<div class="docker-empty"><strong>Docker Monitor не настроен</strong><span>Нужен read-only docker-socket-proxy и переменная DOCKER_API_URL. Прямой доступ Dashboard к Docker socket не используется.</span></div>';
+    message.innerHTML='<div class="docker-empty"><strong>Docker Monitor не настроен</strong><span>Нужен ограниченный docker-api-proxy и переменная DOCKER_API_URL. Прямой доступ Dashboard к Docker socket не используется.</span></div>';
     return;
   }
   const containers=Array.isArray(data.containers)?data.containers:[];
@@ -1898,6 +1898,14 @@ function renderDockerMonitor(data){
       '<div class="docker-container-main"><div class="docker-container-identity"><span class="docker-state-dot '+stateClass+'"></span><div><strong>'+escapeHtml(item.name||item.id)+'</strong><small>'+escapeHtml(item.id||'')+'</small></div></div>'+
       '<span class="docker-state-badge '+stateClass+'">'+escapeHtml(dockerStateLabel(state))+'</span></div>'+
       '<div class="docker-container-meta"><span><b>Образ:</b> '+escapeHtml(item.image||'—')+'</span><span><b>Работает:</b> '+(state==='running'?escapeHtml(formatDockerUptime(item.started_at)):'—')+'</span><span><b>Перезапуски:</b> '+(Number(item.restart_count)||0)+'</span><span><b>Статус:</b> '+escapeHtml(item.status||'—')+'</span></div>'+
+      '<div class="docker-container-actions">'+
+        (state==='running'?
+          '<button type="button" class="docker-action-button" data-docker-action="restart" data-container-id="'+escapeHtml(item.id)+'">↻ Перезапустить</button>'+
+          '<button type="button" class="docker-action-button danger" data-docker-action="stop" data-container-id="'+escapeHtml(item.id)+'">■ Остановить</button>':
+          (!['restarting','paused','removing'].includes(state)?
+            '<button type="button" class="docker-action-button primary" data-docker-action="start" data-container-id="'+escapeHtml(item.id)+'">▶ Запустить</button>':'')
+        )+
+      '</div>'+
       (details?'<details class="docker-container-details"><summary>Подробнее</summary><div>'+details+'</div></details>':'')+
       '</article>';
   }).join('');
@@ -1924,6 +1932,29 @@ async function loadDockerContainers(silent=false){
   }finally{
     dockerLoading=false;
     if(button)button.disabled=false;
+  }
+}
+
+async function runDockerContainerAction(button){
+  const action=button.dataset.dockerAction;
+  const containerId=button.dataset.containerId;
+  const container=dockerContainers.find(item=>item.id===containerId);
+  if(!action||!containerId)return;
+  const labels={start:'запустить',stop:'остановить',restart:'перезапустить'};
+  if(['stop','restart'].includes(action)&&!confirm('Подтвердить: '+labels[action]+' контейнер «'+(container?.name||containerId)+'»?'))return;
+  const card=button.closest('.docker-container-card');
+  const buttons=card?.querySelectorAll('.docker-action-button')||[];
+  buttons.forEach(item=>item.disabled=true);
+  button.textContent='Выполняется…';
+  try{
+    const response=await fetch('/api/docker/containers/'+encodeURIComponent(containerId)+'/'+action,{method:'POST',cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||data.error||'Не удалось выполнить действие');
+    await loadDockerContainers();
+  }catch(error){
+    alert(error.message);
+    buttons.forEach(item=>item.disabled=false);
+    button.textContent=action==='start'?'▶ Запустить':action==='stop'?'■ Остановить':'↻ Перезапустить';
   }
 }
 
@@ -1973,6 +2004,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('navDashboard')?.addEventListener('click',()=>switchAppView('dashboard'));
   document.getElementById('navDocker')?.addEventListener('click',()=>switchAppView('docker'));
   document.getElementById('dockerRefreshButton')?.addEventListener('click',()=>loadDockerContainers());
+  document.getElementById('dockerContainerList')?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-docker-action]');
+    if(button)runDockerContainerAction(button);
+  });
   document.getElementById('dockerSearch')?.addEventListener('input',refreshDockerFilter);
   document.getElementById('dockerStateFilter')?.addEventListener('change',refreshDockerFilter);
 
