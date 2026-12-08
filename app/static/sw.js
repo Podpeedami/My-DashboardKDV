@@ -1,9 +1,9 @@
-const CACHE_NAME = 'mdkdv-pwa-v2.25.0-server-history';
+const CACHE_NAME = 'mdkdv-pwa-v2.26.0-compose-manager';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
-  '/static/style.css?v=77',
-  '/static/app.js?v=76',
+  '/static/style.css?v=78',
+  '/static/app.js?v=77',
   '/static/assets/default-background.png',
   '/static/pwa/icon-192.png',
   '/static/pwa/icon-512.png'
