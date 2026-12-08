@@ -377,7 +377,7 @@ docker compose -f /opt/docker-compose.yml up -d
 
 ```bash
 docker ps --filter name=my-dashboardkdv
-curl -sS -o /dev/null -w 'HTTP %{http_code}\\n' http://127.0.0.1:8080/
+curl -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8080/
 ```
 
 Ожидаемый HTTP-статус: `200`. Откройте в браузере `http://IP-АДРЕС-СЕРВЕРА:8080`. Если на сервере включён firewall, разрешите входящий TCP-порт `8080` только из нужных сетей.
