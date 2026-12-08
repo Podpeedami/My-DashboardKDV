@@ -10,4 +10,8 @@ services:
       - "8080:8000"
     volumes:
       - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host:ro,rslave
     restart: unless-stopped
