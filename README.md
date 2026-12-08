@@ -278,6 +278,7 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
+      - /opt/compose-projects:/opt/compose-projects:rw
     restart: unless-stopped
 ```
 
@@ -358,7 +359,7 @@ docker login ghcr.io -u Podpeedami
 Пример ниже публикует Dashboard на порту `8080`. При необходимости замените внешний порт в записи `8080:8000` на свободный порт сервера.
 
 ```bash
-mkdir -p /opt/data
+mkdir -p /opt/data /opt/compose-projects
 
 cat > /opt/docker-compose.yml <<'EOF'
 services:
@@ -375,6 +376,7 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
+      - /opt/compose-projects:/opt/compose-projects:rw
     restart: unless-stopped
 EOF
 ```
