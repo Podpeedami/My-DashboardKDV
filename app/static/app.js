@@ -2007,6 +2007,24 @@ function renderComposeBackups(items){
   if(!items?.length){node.innerHTML='<div class="compose-backup-empty">Резервных копий пока нет.</div>';return;}
   node.innerHTML=items.map(item=>'<div class="compose-backup-row"><div><strong>'+escapeHtml(item.filename)+'</strong><small>'+formatServerBytes(item.size)+' · '+escapeHtml(new Date(item.created_at).toLocaleString('ru-RU'))+'</small></div><a href="/api/compose/backups/'+encodeURIComponent(item.filename)+'">Скачать</a></div>').join('');
 }
+function highlightComposeYaml(){
+  const editor=document.getElementById('composeEditor');
+  const layer=document.getElementById('composeHighlight');
+  if(!editor||!layer)return;
+  const source=editor.value;
+  const pattern=/(^[ \t]*[A-Za-z0-9_.-]+(?=\s*:))|("(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(#[^\n]*)|(\b(?:true|false|null|yes|no|on|off)\b)|(\b\d+(?:\.\d+)?\b)/gmi;
+  let html='',last=0,match;
+  while((match=pattern.exec(source))!==null){
+    html+=escapeHtml(source.slice(last,match.index));
+    const kind=match[1]?'key':match[2]?'string':match[3]?'comment':match[4]?'boolean':'number';
+    html+='<span class="compose-token-'+kind+'">'+escapeHtml(match[0])+'</span>';
+    last=pattern.lastIndex;
+  }
+  html+=escapeHtml(source.slice(last));
+  layer.innerHTML=html+(source.endsWith('\n')?'\n':'');
+  layer.scrollTop=editor.scrollTop;
+  layer.scrollLeft=editor.scrollLeft;
+}
 async function loadComposeConfig(){
   if(composeBusy)return;
   composeSetBusy(true);composeSetMessage('');
@@ -2014,7 +2032,7 @@ async function loadComposeConfig(){
   try{
     const data=await composeApi('/api/compose/config');
     composeOriginalContent=data.content;composeServerHash=data.sha256;composeValidatedContent=null;
-    if(editor){editor.value=data.content;editor.disabled=false;}
+    if(editor){editor.value=data.content;editor.disabled=false;highlightComposeYaml();}
     const fileStatus=document.getElementById('composeFileStatus');
     if(fileStatus)fileStatus.textContent=data.file+' · '+data.content.length.toLocaleString('ru-RU')+' символов';
     const validation=document.getElementById('composeValidationStatus');
@@ -2230,7 +2248,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('composeApplyButton')?.addEventListener('click',applyCompose);
   document.getElementById('composeEditor')?.addEventListener('input',()=>{
     composeValidatedContent=null;
+    highlightComposeYaml();
     const status=document.getElementById('composeValidationStatus');if(status)status.textContent='Есть изменения';
+  });
+  document.getElementById('composeEditor')?.addEventListener('scroll',()=>{
+    const editor=document.getElementById('composeEditor'),layer=document.getElementById('composeHighlight');
+    if(editor&&layer){layer.scrollTop=editor.scrollTop;layer.scrollLeft=editor.scrollLeft;}
   });
   document.getElementById('serverRefreshButton')?.addEventListener('click',()=>loadServerMetrics());
   document.getElementById('dockerRefreshButton')?.addEventListener('click',()=>loadDockerContainers());
