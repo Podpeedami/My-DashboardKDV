@@ -4,52 +4,12 @@ services:
     container_name: my-dashboardkdv
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    environment:
-      DOCKER_API_URL: http://docker-api-proxy:2375
-      NODE_EXPORTER_URL: http://node-exporter:9100/metrics
-    depends_on:
-      - docker-api-proxy
-      - node-exporter
     ports:
       - "8080:8000"
     volumes:
       - ./data:/app/data
-    restart: unless-stopped
-
-  node-exporter:
-    image: prom/node-exporter:v1.9.1
-    container_name: my-dashboardkdv-node-exporter
-    command:
-      - --path.procfs=/host/proc
-      - --path.sysfs=/host/sys
-      - --path.rootfs=/host
-      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|run/.+)($|/)
-      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|sysfs|tracefs)$
-    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
-    expose:
-      - "9100"
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
-
-  docker-api-proxy:
-    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
-    container_name: my-dashboardkdv-docker-proxy
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    expose:
-      - "2375"
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     restart: unless-stopped

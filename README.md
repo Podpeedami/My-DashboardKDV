@@ -14,17 +14,17 @@
 
 В окне добавления шаблона доступен расширенный каталог: торрент-клиенты qBittorrent, Transmission, Deluge и ruTorrent; загрузчики SABnzbd и NZBGet; медиасерверы и инструменты медиатеки; файловые сервисы, Docker-панели, сетевые инструменты и мониторинг. Шаблон подставляет имя, описание, иконку и типовой порт — перед сохранением проверьте IP-адрес, порт, протокол и путь под вашу установку. Порты в шаблонах являются типовыми и могут отличаться от настроек Docker/прокси.
 
-## Docker Monitor (2.18.0–2.22.0)
+## Docker Monitor — All-in-One
 
 В боковом меню доступна отдельная страница Docker Monitor. Она показывает список контейнеров, состояние, время работы, число перезапусков, образы, опубликованные порты и метки Docker Compose. Данные автоматически обновляются каждые 15 секунд, пока открыта страница мониторинга.
 
-Dashboard использует отдельный минимальный Docker API proxy. Docker socket подключён только к proxy, а не к контейнеру Dashboard. Proxy предоставляет чтение списка и сведений о контейнерах, а также строго ограниченные операции управления: `start`, `stop` и `restart`. Произвольные Docker API-запросы, чтение конфигурации контейнеров, переменных окружения, логов и файлов недоступны. Сам Dashboard и контейнер proxy защищены от управления через интерфейс. Порт proxy не публикуется на хост.
+Docker Monitor встроен непосредственно в основной контейнер Dashboard. Для работы используется Docker Engine API через локальный Unix socket. Приложение разрешает только просмотр списка контейнеров и безопасных сведений о них, а также три операции управления: `start`, `stop` и `restart`. Произвольные Docker API-запросы, чтение конфигурации, переменных окружения, логов и файлов не предоставляются. Управление самим контейнером Dashboard запрещено.
 
-Docker Compose загружает отдельный образ `my-dashboardkdv-docker-proxy` из GHCR. На странице Docker доступны запуск, остановка и перезапуск поддерживаемых контейнеров. Если proxy не запущен, остальные функции Dashboard продолжают работать, а страница Docker показывает ошибку подключения.
+**Безопасность:** доступ к Docker socket фактически предоставляет контейнеру широкие полномочия над Docker Engine. Ограничения реализованы в коде приложения и не являются границей безопасности уровня отдельного proxy. Используйте Dashboard только в доверенной сети и не открывайте его в интернет без дополнительной аутентификации и защиты.
 
-## Мониторинг сервера (2.22.0)
+## Мониторинг сервера — All-in-One
 
-На главной странице доступна сводка состояния хоста: загрузка CPU, использование оперативной памяти и swap, время работы, load average, сетевой трафик, заполнение файловых систем и температуры аппаратных датчиков. Метрики поступают от Node Exporter по внутренней Docker-сети; порт `9100` не публикуется на хост. Для температур учитываются датчики CPU (`coretemp`) и NVMe, чтобы исключить ложные показания неподключённых AUXTIN-датчиков.
+На главной странице доступна сводка состояния хоста: загрузка CPU, использование оперативной памяти и swap, время работы, load average, сетевой трафик, заполнение файловых систем и температуры аппаратных датчиков. Метрики собираются встроенным Python-модулем напрямую из read-only mounts Linux `/proc`, `/sys` и корня файловой системы. Для температур учитываются датчики CPU (`coretemp`) и NVMe. Отдельный контейнер Node Exporter не требуется.
 
 ## Часы в боковом меню (2.22.0)
 
@@ -114,8 +114,8 @@ app/static/pwa/icon-512.png
 - ♻️ Проверенное восстановление из ZIP с автоматической защитной копией перед заменой.
 - 🧹 Хранение пяти последних полных резервных копий.
 - 📺 Интеграция с Emby для отображения состояния и активных сессий.
-- 🖥️ Мониторинг CPU, памяти, swap, uptime, нагрузки, сети, дисков и температур хоста.
-- 🐳 Docker Monitor со списком контейнеров и действиями запуска, остановки и перезапуска.
+- 🖥️ Встроенный мониторинг CPU, памяти, swap, uptime, нагрузки, сети, дисков и температур хоста.
+- 🐳 Встроенный Docker Monitor со списком контейнеров и действиями запуска, остановки и перезапуска.
 - 🕒 Часы в левой боковой панели.
 - 💾 SQLite для хранения данных.
 - 🐳 Docker и Docker Compose для установки и запуска.
@@ -230,61 +230,23 @@ http://localhost:3000
 
 ## `docker-compose.yml`
 
-Создайте файл `docker-compose.yml` со следующим содержимым:
+Создайте файл `docker-compose.yml` со следующим содержимым (Linux):
 
 ```yaml
 services:
   dashboard:
     image: ghcr.io/podpeedami/my-dashboardkdv:latest
     container_name: my-dashboardkdv
-    environment:
-      DOCKER_API_URL: http://docker-api-proxy:2375
-      NODE_EXPORTER_URL: http://node-exporter:9100/metrics
-    depends_on:
-      - docker-api-proxy
-      - node-exporter
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8080:8000"
     volumes:
       - ./data:/app/data
-    restart: unless-stopped
-
-  docker-api-proxy:
-    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
-    container_name: my-dashboardkdv-docker-proxy
-    volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    expose:
-      - "2375"
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
-
-  node-exporter:
-    image: prom/node-exporter:v1.9.1
-    container_name: my-dashboardkdv-node-exporter
-    command:
-      - --path.procfs=/host/proc
-      - --path.sysfs=/host/sys
-      - --path.rootfs=/host
-      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|run/.+)($|/)
-      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|sysfs|tracefs)$
-    volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
-    expose:
-      - "9100"
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     restart: unless-stopped
 ```
 
@@ -372,53 +334,16 @@ services:
   dashboard:
     image: ghcr.io/podpeedami/my-dashboardkdv:latest
     container_name: my-dashboardkdv
-    environment:
-      DOCKER_API_URL: http://docker-api-proxy:2375
-      NODE_EXPORTER_URL: http://node-exporter:9100/metrics
-    depends_on:
-      - docker-api-proxy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8080:8000"
     volumes:
       - /opt/data:/app/data
-    restart: unless-stopped
-
-  docker-api-proxy:
-    image: ghcr.io/podpeedami/my-dashboardkdv-docker-proxy:latest
-    container_name: my-dashboardkdv-docker-proxy
-    volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    expose:
-      - "2375"
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
-
-  node-exporter:
-    image: prom/node-exporter:v1.9.1
-    container_name: my-dashboardkdv-node-exporter
-    command:
-      - --path.procfs=/host/proc
-      - --path.sysfs=/host/sys
-      - --path.rootfs=/host
-      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|run/.+)($|/)
-      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|sysfs|tracefs)$
-    volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
-    expose:
-      - "9100"
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     restart: unless-stopped
 EOF
 ```
@@ -440,9 +365,7 @@ curl -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8080/
 
 Ожидаемый HTTP-статус: `200`. Откройте в браузере `http://IP-АДРЕС-СЕРВЕРА:8080`. Если на сервере включён firewall, разрешите входящий TCP-порт `8080` только из нужных сетей.
 
-Для мониторинга хоста используется Node Exporter: он читает системные метрики через read-only mounts `/proc`, `/sys` и корня файловой системы; порт `9100` доступен только внутри Docker-сети и не публикуется на хост. Температура отображается, если Linux экспортирует датчики hwmon.
-
-Docker socket подключён только к отдельному API proxy; порт proxy `2375` не публикуется на хост. Proxy разрешает чтение списка и сведений о контейнерах, а также только три операции управления: `start`, `stop` и `restart`. Произвольные Docker API-запросы запрещены, а контейнеры самого Dashboard и proxy защищены от управления через этот интерфейс. Не открывайте порт proxy в firewall. Поле `read_only: true` ограничивает файловую систему контейнера proxy, но само по себе не является ограничением Docker API — его обеспечивает allowlist в `proxy.py`.
+Системные метрики собираются встроенным модулем из read-only mounts `/proc`, `/sys` и корня Linux-хоста. Docker Monitor обращается к Docker Engine через socket, смонтированный в основной контейнер. Встроенный API разрешает только просмотр безопасных сведений о контейнерах и операции `start`, `stop`, `restart`; сам Dashboard защищён от управления через интерфейс. Учитывайте, что доступ к Docker socket даёт приложению широкие полномочия над Docker Engine. Не публикуйте Dashboard напрямую в интернет.
 
 ## Важно о данных
 
