@@ -228,8 +228,10 @@ services:
     container_name: my-dashboardkdv
     environment:
       DOCKER_API_URL: http://docker-api-proxy:2375
+      NODE_EXPORTER_URL: http://node-exporter:9100/metrics
     depends_on:
       - docker-api-proxy
+      - node-exporter
     ports:
       - "8080:8000"
     volumes:
@@ -246,6 +248,28 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: my-dashboardkdv-node-exporter
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|run/.+)($|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|sysfs|tracefs)$
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host:ro,rslave
+    expose:
+      - "9100"
+    read_only: true
     cap_drop:
       - ALL
     security_opt:
@@ -362,6 +386,28 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: my-dashboardkdv-node-exporter
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|run/.+)($|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|sysfs|tracefs)$
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host:ro,rslave
+    expose:
+      - "9100"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
 EOF
 ```
 
@@ -381,6 +427,8 @@ curl -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8080/
 ```
 
 Ожидаемый HTTP-статус: `200`. Откройте в браузере `http://IP-АДРЕС-СЕРВЕРА:8080`. Если на сервере включён firewall, разрешите входящий TCP-порт `8080` только из нужных сетей.
+
+Для мониторинга хоста используется Node Exporter: он читает системные метрики через read-only mounts `/proc`, `/sys` и корня файловой системы; порт `9100` доступен только внутри Docker-сети и не публикуется на хост. Температура отображается, если Linux экспортирует датчики hwmon.
 
 Docker socket подключён только к отдельному API proxy; порт proxy `2375` не публикуется на хост. Proxy разрешает чтение списка и сведений о контейнерах, а также только три операции управления: `start`, `stop` и `restart`. Произвольные Docker API-запросы запрещены, а контейнеры самого Dashboard и proxy защищены от управления через этот интерфейс. Не открывайте порт proxy в firewall. Поле `read_only: true` ограничивает файловую систему контейнера proxy, но само по себе не является ограничением Docker API — его обеспечивает allowlist в `proxy.py`.
 

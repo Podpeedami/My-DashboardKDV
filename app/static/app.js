@@ -13,6 +13,8 @@ let activeAppView = 'dashboard';
 let dockerContainers = [];
 let dockerRefreshTimer = null;
 let dockerLoading = false;
+let serverRefreshTimer = null;
+let serverMetricsHistory = [];
 
 
 
@@ -1808,18 +1810,24 @@ function escapeAttr(v){return escapeHtml(v)}
 
 // DOCKER MONITOR — read-only container overview.
 function switchAppView(view){
-  const next = view === 'docker' ? 'docker' : 'dashboard';
+  const next = ['docker','server'].includes(view) ? view : 'dashboard';
   activeAppView = next;
   document.getElementById('dashboardPage')?.classList.toggle('hidden', next !== 'dashboard');
   document.getElementById('dockerPage')?.classList.toggle('hidden', next !== 'docker');
-  document.getElementById('navDashboard')?.classList.toggle('active', next === 'dashboard');
-  document.getElementById('navDocker')?.classList.toggle('active', next === 'docker');
-  document.getElementById('navDashboard')?.setAttribute('aria-current', next === 'dashboard' ? 'page' : 'false');
-  document.getElementById('navDocker')?.setAttribute('aria-current', next === 'docker' ? 'page' : 'false');
+  document.getElementById('serverPage')?.classList.toggle('hidden', next !== 'server');
+  for(const name of ['Dashboard','Docker','Server']){
+    const key=name.toLowerCase();
+    document.getElementById('nav'+name)?.classList.toggle('active', next===key);
+    document.getElementById('nav'+name)?.setAttribute('aria-current',next===key?'page':'false');
+  }
   if(dockerRefreshTimer){clearInterval(dockerRefreshTimer);dockerRefreshTimer=null;}
-  if(next === 'docker'){
+  if(serverRefreshTimer){clearInterval(serverRefreshTimer);serverRefreshTimer=null;}
+  if(next==='docker'){
     loadDockerContainers();
     dockerRefreshTimer=setInterval(()=>loadDockerContainers(true),15000);
+  }else if(next==='server'){
+    loadServerMetrics();
+    serverRefreshTimer=setInterval(()=>loadServerMetrics(true),5000);
   }
 }
 
@@ -1967,6 +1975,77 @@ function refreshDockerFilter(){
 }
 // END DOCKER MONITOR
 
+function formatServerBytes(value){
+  const bytes=Math.max(0,Number(value)||0);
+  if(bytes<1024)return bytes.toFixed(0)+' B';
+  const units=['KB','MB','GB','TB'];let n=bytes/1024,index=0;
+  while(n>=1024&&index<units.length-1){n/=1024;index++;}
+  return n.toFixed(n>=100?0:n>=10?1:2)+' '+units[index];
+}
+function formatServerDuration(value){
+  let seconds=Math.max(0,Math.floor(Number(value)||0));
+  const days=Math.floor(seconds/86400);seconds%=86400;
+  const hours=Math.floor(seconds/3600);seconds%=3600;
+  const minutes=Math.floor(seconds/60);
+  return (days?days+' дн. ':'')+(hours?hours+' ч. ':'')+minutes+' мин.';
+}
+function serverSparkline(values){
+  const data=values.slice(-48);if(data.length<2)return '<div class="server-chart-empty">Собираем историю…</div>';
+  const points=data.map((value,index)=>{
+    const x=index/(data.length-1)*100,y=94-Math.max(0,Math.min(100,value))/100*84;
+    return x.toFixed(1)+','+y.toFixed(1);
+  }).join(' ');
+  const last=data[data.length-1];
+  return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="server-chart-labels"><span>−'+Math.max(0,data.length-1)*5+' сек.</span><span>Сейчас · '+Math.round(last)+'%</span></div>';
+}
+function renderServerMetrics(data){
+  const overview=document.getElementById('serverOverview');if(!overview)return;
+  const memory=data.memory||{},swap=data.swap||{},network=data.network||{};
+  const cpu=Number(data.cpu_percent)||0,mem=Number(memory.used_percent)||0;
+  const temp=Array.isArray(data.temperatures_celsius)?data.temperatures_celsius:[];
+  const temperature=temp.length?Math.max(...temp).toFixed(1)+' °C':'Недоступна';
+  document.getElementById('serverSubtitle').textContent=(data.hostname||'Сервер')+' · обновление каждые 5 секунд';
+  overview.innerHTML=[
+    ['CPU',cpu.toFixed(1)+'%','Загрузка процессора',cpu],
+    ['RAM',mem.toFixed(1)+'%','Используется '+formatServerBytes(memory.used_bytes)+' / '+formatServerBytes(memory.total_bytes),mem],
+    ['Uptime',formatServerDuration(data.uptime_seconds),'Время с последней загрузки',null],
+    ['Температура',temperature,'Максимум среди доступных датчиков',null]
+  ].map(([label,value,description,percent])=>'<article class="server-stat"><span>'+label+'</span><strong>'+value+'</strong><small>'+description+'</small>'+(percent===null?'':'<div class="server-meter"><i style="width:'+Math.max(0,Math.min(100,percent))+'%"></i></div>')+'</article>').join('');
+  document.getElementById('serverCpuValue').textContent=cpu.toFixed(1)+'%';
+  document.getElementById('serverMemoryValue').textContent=mem.toFixed(1)+'%';
+  document.getElementById('serverCpuChart').innerHTML=serverSparkline(serverMetricsHistory.map(item=>item.cpu));
+  document.getElementById('serverMemoryChart').innerHTML=serverSparkline(serverMetricsHistory.map(item=>item.memory));
+  document.getElementById('serverLoadAverage').textContent='Load average: '+(data.load_average||[]).map(v=>Number(v).toFixed(2)).join(' · ');
+  document.getElementById('serverSwapValue').textContent='Swap: '+formatServerBytes(swap.used_bytes)+' / '+formatServerBytes(swap.total_bytes)+' ('+(Number(swap.used_percent)||0).toFixed(1)+'%)';
+  document.getElementById('serverNetwork').innerHTML='<div><span>↓ Приём</span><strong>'+formatServerBytes(network.rx_bytes_per_second)+'/с</strong></div><div><span>↑ Передача</span><strong>'+formatServerBytes(network.tx_bytes_per_second)+'/с</strong></div>';
+  document.getElementById('serverTemperature').textContent=temperature;
+  const disks=Array.isArray(data.disks)?data.disks:[];
+  document.getElementById('serverDiskCount').textContent=disks.length+' разделов';
+  document.getElementById('serverDisks').innerHTML=disks.length?disks.map(disk=>{
+    const percent=Math.max(0,Math.min(100,Number(disk.used_percent)||0));
+    return '<div class="server-disk"><div class="server-disk-heading"><strong>'+escapeHtml(disk.mount)+'</strong><span>'+percent.toFixed(1)+'%</span></div><div class="server-meter"><i style="width:'+percent+'%"></i></div><small>'+formatServerBytes(disk.used_bytes)+' занято из '+formatServerBytes(disk.total_bytes)+' · '+escapeHtml(disk.fstype||'')+'</small></div>';
+  }).join(''):'<div class="docker-empty">Нет данных о дисковых разделах</div>';
+  document.getElementById('serverUpdatedAt').textContent='Обновлено: '+new Date(data.checked_at||Date.now()).toLocaleTimeString('ru-RU');
+  document.getElementById('serverMessage').textContent='';
+}
+async function loadServerMetrics(silent=false){
+  const button=document.getElementById('serverRefreshButton');
+  if(button)button.disabled=true;
+  try{
+    const response=await fetch('/api/server/metrics',{cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||'Не удалось получить метрики сервера');
+    serverMetricsHistory.push({cpu:Number(data.cpu_percent)||0,memory:Number(data.memory?.used_percent)||0});
+    if(serverMetricsHistory.length>48)serverMetricsHistory=serverMetricsHistory.slice(-48);
+    renderServerMetrics(data);
+  }catch(error){
+    const message=document.getElementById('serverMessage');
+    if(message)message.innerHTML='<div class="docker-empty error"><strong>Метрики сервера недоступны</strong><span>'+escapeHtml(error.message)+'</span><small>Проверьте, что сервис node-exporter запущен и доступен Dashboard внутри Docker-сети.</small></div>';
+  }finally{if(button)button.disabled=false;}
+}
+
+
+
 
 async function registerPwa(){
   if(!('serviceWorker' in navigator)) return;
@@ -2003,6 +2082,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   applyTileLayout(tileLayout);
   document.getElementById('navDashboard')?.addEventListener('click',()=>switchAppView('dashboard'));
   document.getElementById('navDocker')?.addEventListener('click',()=>switchAppView('docker'));
+  document.getElementById('navServer')?.addEventListener('click',()=>switchAppView('server'));
+  document.getElementById('serverRefreshButton')?.addEventListener('click',()=>loadServerMetrics());
   document.getElementById('dockerRefreshButton')?.addEventListener('click',()=>loadDockerContainers());
   document.getElementById('dockerContainerList')?.addEventListener('click',event=>{
     const button=event.target.closest('[data-docker-action]');

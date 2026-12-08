@@ -1,9 +1,9 @@
-const CACHE_NAME = 'mdkdv-pwa-v2.21.0-docker-controls';
+const CACHE_NAME = 'mdkdv-pwa-v2.22.0-server-monitor';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
-  '/static/style.css?v=72',
-  '/static/app.js?v=73',
+  '/static/style.css?v=73',
+  '/static/app.js?v=74',
   '/static/assets/default-background.png',
   '/static/pwa/icon-192.png',
   '/static/pwa/icon-512.png'

@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png">
   <link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
   <title>My DashboardKDV</title>
-  <link rel="stylesheet" href="/static/style.css?v=72">
+  <link rel="stylesheet" href="/static/style.css?v=73">
 </head>
 <body>
 <div class="background"><div id="backgroundImage" class="background-image"></div></div>
@@ -34,6 +34,9 @@
       </button>
       <button id="navDocker" class="sidebar-nav-item" type="button" data-view="docker">
         <span class="sidebar-nav-icon">🐳</span><span>Docker Monitor</span>
+      </button>
+      <button id="navServer" class="sidebar-nav-item" type="button" data-view="server">
+        <span class="sidebar-nav-icon">📈</span><span>Мониторинг сервера</span>
       </button>
     </nav>
     <div class="sidebar-footer"><span class="sidebar-footer-dot"></span> My DashboardKDV</div>
@@ -111,6 +114,46 @@
     </div>
     <div id="dockerMessage" class="docker-message" aria-live="polite"></div>
     <section id="dockerContainerList" class="docker-container-list" aria-live="polite"></section>
+  </section>
+
+  <section id="serverPage" class="view-page hidden" aria-labelledby="serverPageTitle">
+    <header class="docker-page-header">
+      <div>
+        <div class="brand">HOST PERFORMANCE</div>
+        <h1 id="serverPageTitle">Мониторинг сервера</h1>
+        <p id="serverSubtitle">Системные показатели хоста</p>
+      </div>
+      <button id="serverRefreshButton" type="button">↻ Обновить</button>
+    </header>
+    <div id="serverMessage" class="docker-message" aria-live="polite"></div>
+    <section id="serverOverview" class="server-overview" aria-live="polite"></section>
+    <section class="server-panels">
+      <article class="server-panel">
+        <div class="server-panel-heading"><strong>Нагрузка CPU</strong><span id="serverCpuValue">—</span></div>
+        <div id="serverCpuChart" class="server-chart" aria-label="График загрузки процессора"></div>
+        <div id="serverLoadAverage" class="server-muted">Load average: —</div>
+      </article>
+      <article class="server-panel">
+        <div class="server-panel-heading"><strong>Оперативная память</strong><span id="serverMemoryValue">—</span></div>
+        <div id="serverMemoryChart" class="server-chart" aria-label="График использования памяти"></div>
+        <div id="serverSwapValue" class="server-muted">Swap: —</div>
+      </article>
+    </section>
+    <section class="server-panel server-disks-panel">
+      <div class="server-panel-heading"><strong>Дисковые разделы</strong><span id="serverDiskCount">—</span></div>
+      <div id="serverDisks" class="server-disks"></div>
+    </section>
+    <section class="server-panels server-panels-secondary">
+      <article class="server-panel">
+        <div class="server-panel-heading"><strong>Сеть</strong><span>Скорость передачи</span></div>
+        <div id="serverNetwork" class="server-network"></div>
+      </article>
+      <article class="server-panel">
+        <div class="server-panel-heading"><strong>Температура CPU / датчики</strong><span id="serverTemperature">—</span></div>
+        <div class="server-muted">Данные доступны, если ядро Linux экспортирует показания hwmon</div>
+      </article>
+    </section>
+    <div id="serverUpdatedAt" class="docker-updated-at">Данные ещё не загружены</div>
   </section>
   </main>
 </div>
@@ -593,7 +636,7 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=73"></script>
+<script src="/static/app.js?v=74"></script>
 
 </body>
 </html>
