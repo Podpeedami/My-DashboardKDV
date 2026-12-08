@@ -1838,7 +1838,7 @@ function switchAppView(view){
     loadServerMetrics();
     serverRefreshTimer=setInterval(()=>loadServerMetrics(true),30000);
   }else if(next==='compose'){
-    loadComposeConfig();
+    loadComposeProjects();
   }
 }
 
