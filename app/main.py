@@ -1178,7 +1178,7 @@ def _compose_project(project_id: str) -> dict:
 
 
 def _compose_paths_ready(project: dict, *, require_write: bool = True) -> None:
-    if not COMPOSE_BINARY.is_file() or not os.access(COMPOSE_BINARY, os.X_OK):
+    if require_write and (not COMPOSE_BINARY.is_file() or not os.access(COMPOSE_BINARY, os.X_OK)):
         raise HTTPException(503, "Docker Compose CLI хоста недоступен")
     compose_file = project["file"]
     project_dir = project["project_dir"]
@@ -1457,7 +1457,14 @@ def compose_get_config(project_id: str = "opt"):
     content, digest = _compose_current(project)
     if len(content.encode("utf-8")) > COMPOSE_MAX_BYTES:
         raise HTTPException(413, "Compose-файл превышает лимит 256 КБ")
-    return {"project_id": project_id, "content": content, "sha256": digest, "file": project["host_file"], "backups": _compose_backup_list(project)}
+    return {
+        "project_id": project_id,
+        "content": content,
+        "sha256": digest,
+        "file": project["host_file"],
+        "backups": _compose_backup_list(project),
+        "editable": bool(project.get("editable", True)),
+    }
 
 
 @app.post("/api/compose/validate")
