@@ -1191,7 +1191,7 @@ async def compose_projects():
             "editable": file_ok,
             "managed": bool(project.get("managed")),
         })
-    return {"projects": result}
+    return {"projects": result, "creation_enabled": COMPOSE_MANAGED_DIR.is_dir() and os.access(COMPOSE_MANAGED_DIR, os.W_OK)}
 
 
 @app.post("/api/compose/projects")
