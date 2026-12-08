@@ -2047,7 +2047,7 @@ function renderServerMetrics(data){
   const cpu=Number(data.cpu_percent)||0,mem=Number(memory.used_percent)||0;
   const temp=Array.isArray(data.temperatures_celsius)?data.temperatures_celsius:[];
   const temperature=temp.length?Math.max(...temp).toFixed(1)+' °C':'Недоступна';
-  document.getElementById('serverSubtitle').textContent=(data.hostname||'Сервер')+' · обновление каждые 5 секунд';
+  document.getElementById('serverSubtitle').textContent=(data.hostname||'Сервер')+' · обновление каждые 30 секунд';
   overview.innerHTML=[
     ['CPU',cpu.toFixed(1)+'%','Загрузка процессора',cpu],
     ['RAM',mem.toFixed(1)+'%','Используется '+formatServerBytes(memory.used_bytes)+' / '+formatServerBytes(memory.total_bytes),mem],
